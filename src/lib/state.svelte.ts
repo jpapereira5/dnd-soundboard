@@ -98,9 +98,12 @@ export function sliderToGain(v: number): number {
 
 export const session = $state<Session>(load())
 
+/** Value of runtime.viewSceneId while the library of every scene's sounds is on screen. */
+export const ALL_VIEW = '*'
+
 export const runtime = $state({
-  /** Scene shown in the UI. */
-  viewSceneId: session.scenes[0]?.id ?? null,
+  /** Scene shown in the UI, or ALL_VIEW for the library of every scene's sounds. */
+  viewSceneId: (session.scenes[0]?.id ?? null) as string | null,
   /** Scene that was last activated (crossfaded in). */
   activeSceneId: null as string | null,
   /** true while the active scene plays its battle tracks instead of its music. */
@@ -736,7 +739,7 @@ function applySession(data: Session) {
     runtime.activeSceneId = null
     runtime.battle = false
   }
-  if (!runtime.viewSceneId || !session.scenes.some((s) => s.id === runtime.viewSceneId)) {
+  if (runtime.viewSceneId !== ALL_VIEW && !session.scenes.some((s) => s.id === runtime.viewSceneId)) {
     runtime.viewSceneId = session.scenes[0]?.id ?? null
   }
 }

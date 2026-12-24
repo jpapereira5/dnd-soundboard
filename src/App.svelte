@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { session, runtime, activateScene, stopAll, playSfx, primeAll } from './lib/state.svelte'
+  import { session, runtime, activateScene, stopAll, playSfx, primeAll, ALL_VIEW } from './lib/state.svelte'
   import { SCENE_KEYS, SFX_KEYS, isTypingTarget } from './lib/hotkeys'
   import Header from './components/Header.svelte'
   import SceneTabs from './components/SceneTabs.svelte'
   import ScenePanel from './components/ScenePanel.svelte'
+  import LibraryPanel from './components/LibraryPanel.svelte'
   import Players from './components/Players.svelte'
 
   function onKeydown(e: KeyboardEvent) {
@@ -45,7 +46,9 @@
       <ScenePanel {scene} />
     </div>
   {/each}
-  {#if session.scenes.length === 0}
+  {#if runtime.viewSceneId === ALL_VIEW}
+    <LibraryPanel />
+  {:else if session.scenes.length === 0}
     <p class="empty muted">Sem cenas. Cria uma com o botão "+ Cena".</p>
   {/if}
 </main>
