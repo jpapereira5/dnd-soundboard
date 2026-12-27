@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { Group } from '../lib/types'
-  import { session, viewScene } from '../lib/state.svelte'
+  import type { Group, Kind } from '../lib/types'
+  import { session, runtime, viewScene, addTrack, addSfx, pasteAsTrack, pasteAsSfx, clearClipboard } from '../lib/state.svelte'
   import TrackCard from './TrackCard.svelte'
   import SfxCard from './SfxCard.svelte'
+  import AddMediaForm from './AddMediaForm.svelte'
 
   // Every sound of every scene, sorted by kind instead of by scene. The
   // cards are the same ones the scenes show, bound to the same tracks, so
@@ -15,6 +16,37 @@
   const tracksOf = (group: Group) =>
     session.scenes.flatMap((scene) => scene.tracks.filter((t) => t.group === group).map((track) => ({ scene, track })))
   const effects = $derived(session.scenes.flatMap((scene) => scene.sfx.map((sfx) => ({ scene, sfx }))))
+
+  // A sound always lives in a scene, so adding or pasting here asks which
+  // one. The choice sticks; until one is made it follows the active scene,
+  // or the first one.
+  let picked = $state('')
+  const targetId = $derived(
+    (session.scenes.find((s) => s.id === picked) ?? session.scenes.find((s) => s.id === runtime.activeSceneId) ?? session.scenes[0])?.id ?? '',
+  )
+
+  // Same form as a scene's Adicionar box: paste a link, then pick where it goes.
+  let adding = $state(false)
+  const adder = (label: string, group: Group) => ({
+    label,
+    onadd: (ytId: string, kind: Kind, title: string) => {
+      addTrack(targetId, group, ytId, kind, title)
+      adding = false
+    },
+  })
+  const actions = [
+    adder('+ Música', 'music'),
+    adder('+ Batalha', 'battle'),
+    adder('+ Ambiente', 'ambience'),
+    {
+      label: '+ Efeito',
+      videoOnly: true,
+      onadd: (ytId: string, _kind: Kind, title: string) => {
+        addSfx(targetId, ytId, title)
+        adding = false
+      },
+    },
+  ]
 </script>
 
 <section class="library">
@@ -58,6 +90,42 @@
         {/if}
       </div>
     </div>
+
+    {#snippet scenePicker()}
+      <select class="scene-pick" title="Cena que recebe o som" value={targetId} onchange={(e) => (picked = e.currentTarget.value)}>
+        {#each session.scenes as scene (scene.id)}
+          <option value={scene.id}>{scene.name}</option>
+        {/each}
+      </select>
+    {/snippet}
+
+    {#if session.scenes.length === 0}
+      <span class="muted">Cria primeiro uma cena com "+ Cena" para lhe adicionar sons.</span>
+    {:else}
+      {#if adding}
+        <div class="box add-box">
+          <h3>Adicionar a</h3>
+          {@render scenePicker()}
+          <AddMediaForm allowPlaylist {actions} />
+        </div>
+      {/if}
+      <div class="row">
+        <button class:primary={adding} onclick={() => (adding = !adding)}>{adding ? 'Fechar' : '+ Adicionar'}</button>
+        {#if runtime.clipboard}
+          <span class="paste row">
+            <span class="muted">Colar «{runtime.clipboard.title || runtime.clipboard.ytId}» em</span>
+            {@render scenePicker()}
+            <button onclick={() => pasteAsTrack(targetId, 'music')}>Música</button>
+            <button onclick={() => pasteAsTrack(targetId, 'battle')}>Batalha</button>
+            <button onclick={() => pasteAsTrack(targetId, 'ambience')}>Ambiente</button>
+            {#if runtime.clipboard.kind === 'video'}
+              <button onclick={() => pasteAsSfx(targetId)}>Efeitos</button>
+            {/if}
+            <button class="icon" title="Esquecer o que foi copiado" onclick={clearClipboard}>✕</button>
+          </span>
+        {/if}
+      </div>
+    {/if}
   </div>
 </section>
 
@@ -91,7 +159,7 @@
   h3 {
     margin: 0;
     font-size: 1rem;
-    flex: 0 0 6rem;
+    flex: 0 0 7rem;
     padding: 0.7rem 0 0 0.8rem;
     white-space: nowrap;
   }
@@ -132,6 +200,26 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
     gap: 0.8rem;
+  }
+  /* Add form on one line, like a scene's: heading, target scene, then the form. */
+  .add-box {
+    align-items: center;
+  }
+  .add-box h3 {
+    padding-top: 0;
+  }
+  .add-box :global(form.add) {
+    flex: 1 1 24rem;
+    margin-top: 0;
+  }
+  .scene-pick {
+    flex: 0 1 12rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .paste {
+    flex: 1 1 20rem;
+    gap: 0.4rem;
   }
   .effect {
     display: grid;
