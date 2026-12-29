@@ -688,12 +688,24 @@ export function moveTrackTo(sceneId: string, trackId: string, group: Group, targ
  * Turns a track into an effect of the same scene. An effect plays once and
  * has no end point or fade, so those are dropped, and it needs a player of
  * its own, so a track that was sounding stops. Playlists cannot be effects.
+ * `target` is its position among the scene's effects.
  */
-export function trackToSfx(sceneId: string, trackId: string) {
+export function trackToSfx(sceneId: string, trackId: string, target: number) {
   const track = session.scenes.find((s) => s.id === sceneId)?.tracks.find((t) => t.id === trackId)
   if (!track || track.kind !== 'video') return
-  addSfx(sceneId, track.ytId, track.title, track.volume)
+  const sfx = addSfx(sceneId, track.ytId, track.title, track.volume)
+  if (sfx) moveSfxTo(sceneId, sfx.id, target)
   removeTrack(sceneId, trackId)
+}
+
+/** Moves an effect to position `target` in its scene. Its key follows its position; its player is untouched. */
+export function moveSfxTo(sceneId: string, sfxId: string, target: number) {
+  const scene = session.scenes.find((s) => s.id === sceneId)
+  const sfx = scene?.sfx.find((s) => s.id === sfxId)
+  if (!scene || !sfx) return
+  const rest = scene.sfx.filter((s) => s.id !== sfxId)
+  rest.splice(Math.max(0, Math.min(rest.length, target)), 0, sfx)
+  scene.sfx = rest
 }
 
 /** Turns an effect into a looping track at position `target` of `group`, in the same scene. */

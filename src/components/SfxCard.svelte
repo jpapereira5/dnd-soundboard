@@ -1,11 +1,13 @@
 <script lang="ts">
+  import type { Snippet } from 'svelte'
   import type { Sfx } from '../lib/types'
   import { runtime, playSfx, removeSfx, applySfxVolume, retryPlayer, copySfx } from '../lib/state.svelte'
   import { youtubeUrl, copyText } from '../lib/url'
 
   // One effect: fire button, name, copy, remove and volume. `hotkey` is the
-  // key that fires it in its scene's view; the library shows none.
-  let { sfx, sceneId, hotkey = '' }: { sfx: Sfx; sceneId: string; hotkey?: string } = $props()
+  // key that fires it in its scene's view and `grip` its drag handle there;
+  // the library shows no key and has its own handle outside the card.
+  let { sfx, sceneId, hotkey = '', grip }: { sfx: Sfx; sceneId: string; hotkey?: string; grip?: Snippet } = $props()
 
   const status = $derived(runtime.status[sfx.id] ?? 'idle')
 
@@ -31,6 +33,7 @@
       </div>
     {/if}
     <div class="row">
+      {@render grip?.()}
       <input class="name" type="text" bind:value={sfx.title} placeholder="Nome" />
       <button class="icon" title="Copiar: o link do YouTube fica na área de transferência e o efeito pronto a colar noutra cena" onclick={copy}>{linkCopied ? '✓' : '⧉'}</button>
       <button class="icon danger" title="Remover efeito" onclick={() => removeSfx(sceneId, sfx.id)}>✕</button>

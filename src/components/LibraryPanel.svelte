@@ -1,6 +1,7 @@
 <script lang="ts">
-  import type { Group, Kind, Scene, Track } from '../lib/types'
-  import { session, runtime, viewScene, addTrack, addSfx, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
+  import type { Group, Kind, Scene } from '../lib/types'
+  import { session, runtime, viewScene, addTrack, addSfx, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
+  import { gridIndex } from '../lib/dnd'
   import TrackCard from './TrackCard.svelte'
   import SfxCard from './SfxCard.svelte'
   import AddMediaForm from './AddMediaForm.svelte'
@@ -17,23 +18,25 @@
     session.scenes.flatMap((scene) => scene.tracks.filter((t) => t.group === group).map((track) => ({ scene, track })))
   const effects = $derived(session.scenes.flatMap((scene) => scene.sfx.map((sfx) => ({ scene, sfx }))))
 
-  // Any sound can be dragged by its grip into another section. That changes
-  // its kind, never its scene: rows are listed scene by scene, so the bar
+  // Any sound can be dragged by its grip, to another place in its section or
+  // into another one. That changes its kind, never its scene: rows are listed scene by scene, so the bar
   // shows where it will really land, among its own scene's rows.
   type Section = Group | 'sfx'
-  type Row = { scene: Scene; track: Track }
+  type Row = { scene: Scene; id: string }
   let drag = $state<{ sceneId: string; id: string; from: Section; playlist: boolean } | null>(null)
   let drop = $state<{ section: Section; target: number; bar: number } | null>(null)
 
-  /** Position among the scene's own tracks of the group, and the row the bar goes above. */
+  const sfxBar = $derived(drop?.section === 'sfx' ? drop.bar : -1)
+
+  /** Position among the scene's own sounds of the section, and the row the bar goes before. */
   function landing(rows: Row[], index: number) {
-    const own = rows.flatMap((r, i) => (r.scene.id === drag!.sceneId && r.track.id !== drag!.id ? [i] : []))
+    const own = rows.flatMap((r, i) => (r.scene.id === drag!.sceneId && r.id !== drag!.id ? [i] : []))
     const target = own.filter((i) => i < index).length
     if (target < own.length) return { target, bar: own[target] }
     if (own.length) return { target, bar: own[own.length - 1] + 1 }
     // First of its scene in this section: it goes where the scene's turn comes.
     const order = (id: string) => session.scenes.findIndex((s) => s.id === id)
-    const next = rows.findIndex((r) => r.track.id !== drag!.id && order(r.scene.id) > order(drag!.sceneId))
+    const next = rows.findIndex((r) => r.id !== drag!.id && order(r.scene.id) > order(drag!.sceneId))
     return { target, bar: next < 0 ? rows.length : next }
   }
 
@@ -46,12 +49,17 @@
 
   function onDragOver(e: DragEvent, section: Section, rows: Row[]) {
     if (!drag) return
-    // Effects play once, so a playlist cannot become one, and they are not reordered here.
-    if (section === 'sfx' && (drag.playlist || drag.from === 'sfx')) return
+    // Effects play once, so a playlist cannot become one.
+    if (section === 'sfx' && drag.playlist) return
     e.preventDefault()
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+    const box = e.currentTarget as HTMLElement
+    if (section === 'sfx') {
+      drop = { section, ...landing(rows, gridIndex(box.querySelectorAll('.effect'), e.clientX, e.clientY)) }
+      return
+    }
     // The first row whose middle is below the pointer; past them all, the end.
-    const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.item')]
+    const items = [...box.querySelectorAll<HTMLElement>('.item')]
     const hit = items.findIndex((el) => {
       const rect = el.getBoundingClientRect()
       return e.clientY < rect.top + rect.height / 2
@@ -62,7 +70,8 @@
   function onDrop(e: DragEvent) {
     e.preventDefault()
     if (drag && drop) {
-      if (drop.section === 'sfx') trackToSfx(drag.sceneId, drag.id)
+      if (drop.section === 'sfx' && drag.from === 'sfx') moveSfxTo(drag.sceneId, drag.id, drop.target)
+      else if (drop.section === 'sfx') trackToSfx(drag.sceneId, drag.id, drop.target)
       else if (drag.from === 'sfx') sfxToTrack(drag.sceneId, drag.id, drop.section, drop.target)
       else moveTrackTo(drag.sceneId, drag.id, drop.section, drop.target)
     }
@@ -117,7 +126,7 @@
     <span
       class="grip"
       draggable="true"
-      title="Arrastar para outra secção. O som fica na mesma cena."
+      title="Arrastar para reordenar ou mudar de secção. O som fica na mesma cena."
       ondragstart={(e) => onDragStart(e, scene.id, id, from, playlist)}
       ondragend={onDragEnd}>⠿</span
     >
@@ -128,7 +137,7 @@
 <section class="library">
   <div class="row head">
     <h2>Todas as faixas</h2>
-    <span class="muted">Os sons de todas as cenas, por tipo. Clica no nome da cena para a abrir; arrasta a pega ⠿ para mudar de secção.</span>
+    <span class="muted">Os sons de todas as cenas, por tipo. Clica no nome da cena para a abrir; arrasta a pega ⠿ para reordenar ou mudar de secção.</span>
   </div>
 
   <div class="sections">
@@ -136,7 +145,7 @@
       {@const rows = tracksOf(section.id)}
       {@const bar = drop?.section === section.id ? drop.bar : -1}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="box" ondragover={(e) => onDragOver(e, section.id, rows)} ondrop={onDrop} ondragleave={onDragLeave}>
+      <div class="box" ondragover={(e) => onDragOver(e, section.id, rows.map((r) => ({ scene: r.scene, id: r.track.id })))} ondrop={onDrop} ondragleave={onDragLeave}>
         <h3>{section.label} <span class="muted count">{rows.length}</span></h3>
         <div class="list" class:drop-end={bar === rows.length}>
           {#each rows as { scene, track }, i (track.id)}
@@ -152,15 +161,20 @@
     {/each}
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="box" ondragover={(e) => onDragOver(e, 'sfx', [])} ondrop={onDrop} ondragleave={onDragLeave}>
+    <div class="box" ondragover={(e) => onDragOver(e, 'sfx', effects.map((r) => ({ scene: r.scene, id: r.sfx.id })))} ondrop={onDrop} ondragleave={onDragLeave}>
       <h3>Efeitos <span class="muted count">{effects.length}</span></h3>
-      <div class="list" class:drop-end={drop?.section === 'sfx'}>
+      <div class="list" class:drop-end={sfxBar === 0 && effects.length === 0}>
         {#if effects.length === 0}
           <span class="muted none">Nenhum efeito.</span>
         {:else}
           <div class="grid">
-            {#each effects as { scene, sfx } (sfx.id)}
-              <div class="effect" class:dragging={drag?.id === sfx.id}>
+            {#each effects as { scene, sfx }, i (sfx.id)}
+              <div
+                class="effect"
+                class:dragging={drag?.id === sfx.id}
+                class:drop-left={sfxBar === i}
+                class:drop-right={sfxBar === i + 1 && i === effects.length - 1}
+              >
                 {@render tag(scene, sfx.id, 'sfx', false)}
                 <SfxCard {sfx} sceneId={scene.id} />
               </div>
@@ -347,9 +361,28 @@
     gap: 0.4rem;
   }
   .effect {
+    position: relative;
     display: grid;
     gap: 0.3rem;
     min-width: 0;
+  }
+  /* Effects sit side by side, so their bar stands in the gap between cards. */
+  .drop-left::before,
+  .drop-right::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .drop-left::before {
+    left: calc(-0.4rem - 2px);
+  }
+  .drop-right::after {
+    right: calc(-0.4rem - 2px);
   }
   .effect .scene-chip {
     flex: 0 1 auto;
