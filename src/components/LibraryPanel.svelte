@@ -1,6 +1,6 @@
 <script lang="ts">
-  import type { Group, Kind } from '../lib/types'
-  import { session, runtime, viewScene, addTrack, addSfx, pasteAsTrack, pasteAsSfx, clearClipboard } from '../lib/state.svelte'
+  import type { Group, Kind, Scene, Track } from '../lib/types'
+  import { session, runtime, viewScene, addTrack, addSfx, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
   import TrackCard from './TrackCard.svelte'
   import SfxCard from './SfxCard.svelte'
   import AddMediaForm from './AddMediaForm.svelte'
@@ -16,6 +16,68 @@
   const tracksOf = (group: Group) =>
     session.scenes.flatMap((scene) => scene.tracks.filter((t) => t.group === group).map((track) => ({ scene, track })))
   const effects = $derived(session.scenes.flatMap((scene) => scene.sfx.map((sfx) => ({ scene, sfx }))))
+
+  // Any sound can be dragged by its grip into another section. That changes
+  // its kind, never its scene: rows are listed scene by scene, so the bar
+  // shows where it will really land, among its own scene's rows.
+  type Section = Group | 'sfx'
+  type Row = { scene: Scene; track: Track }
+  let drag = $state<{ sceneId: string; id: string; from: Section; playlist: boolean } | null>(null)
+  let drop = $state<{ section: Section; target: number; bar: number } | null>(null)
+
+  /** Position among the scene's own tracks of the group, and the row the bar goes above. */
+  function landing(rows: Row[], index: number) {
+    const own = rows.flatMap((r, i) => (r.scene.id === drag!.sceneId && r.track.id !== drag!.id ? [i] : []))
+    const target = own.filter((i) => i < index).length
+    if (target < own.length) return { target, bar: own[target] }
+    if (own.length) return { target, bar: own[own.length - 1] + 1 }
+    // First of its scene in this section: it goes where the scene's turn comes.
+    const order = (id: string) => session.scenes.findIndex((s) => s.id === id)
+    const next = rows.findIndex((r) => r.track.id !== drag!.id && order(r.scene.id) > order(drag!.sceneId))
+    return { target, bar: next < 0 ? rows.length : next }
+  }
+
+  function onDragStart(e: DragEvent, sceneId: string, id: string, from: Section, playlist = false) {
+    drag = { sceneId, id, from, playlist }
+    // Firefox only starts a drag when some data is set.
+    e.dataTransfer?.setData('text/plain', id)
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+  }
+
+  function onDragOver(e: DragEvent, section: Section, rows: Row[]) {
+    if (!drag) return
+    // Effects play once, so a playlist cannot become one, and they are not reordered here.
+    if (section === 'sfx' && (drag.playlist || drag.from === 'sfx')) return
+    e.preventDefault()
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+    // The first row whose middle is below the pointer; past them all, the end.
+    const items = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.item')]
+    const hit = items.findIndex((el) => {
+      const rect = el.getBoundingClientRect()
+      return e.clientY < rect.top + rect.height / 2
+    })
+    drop = { section, ...landing(rows, hit < 0 ? items.length : hit) }
+  }
+
+  function onDrop(e: DragEvent) {
+    e.preventDefault()
+    if (drag && drop) {
+      if (drop.section === 'sfx') trackToSfx(drag.sceneId, drag.id)
+      else if (drag.from === 'sfx') sfxToTrack(drag.sceneId, drag.id, drop.section, drop.target)
+      else moveTrackTo(drag.sceneId, drag.id, drop.section, drop.target)
+    }
+    onDragEnd()
+  }
+
+  function onDragEnd() {
+    drag = null
+    drop = null
+  }
+
+  function onDragLeave(e: DragEvent) {
+    const next = e.relatedTarget as Node | null
+    if (!next || !(e.currentTarget as HTMLElement).contains(next)) drop = null
+  }
 
   // A sound always lives in a scene, so adding or pasting here asks which
   // one. The choice sticks; until one is made it follows the active scene,
@@ -49,21 +111,37 @@
   ]
 </script>
 
+{#snippet tag(scene: Scene, id: string, from: Section, playlist: boolean)}
+  <div class="tag">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <span
+      class="grip"
+      draggable="true"
+      title="Arrastar para outra secção. O som fica na mesma cena."
+      ondragstart={(e) => onDragStart(e, scene.id, id, from, playlist)}
+      ondragend={onDragEnd}>⠿</span
+    >
+    <button class="scene-chip" title="Abrir a cena «{scene.name}»" onclick={() => viewScene(scene.id)}>{scene.name}</button>
+  </div>
+{/snippet}
+
 <section class="library">
   <div class="row head">
     <h2>Todas as faixas</h2>
-    <span class="muted">Os sons de todas as cenas, por tipo. Clica no nome da cena para a abrir.</span>
+    <span class="muted">Os sons de todas as cenas, por tipo. Clica no nome da cena para a abrir; arrasta a pega ⠿ para mudar de secção.</span>
   </div>
 
   <div class="sections">
     {#each sections as section (section.id)}
       {@const rows = tracksOf(section.id)}
-      <div class="box">
+      {@const bar = drop?.section === section.id ? drop.bar : -1}
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div class="box" ondragover={(e) => onDragOver(e, section.id, rows)} ondrop={onDrop} ondragleave={onDragLeave}>
         <h3>{section.label} <span class="muted count">{rows.length}</span></h3>
-        <div class="list">
-          {#each rows as { scene, track } (track.id)}
-            <div class="item">
-              <button class="scene-chip" title="Abrir a cena «{scene.name}»" onclick={() => viewScene(scene.id)}>{scene.name}</button>
+        <div class="list" class:drop-end={bar === rows.length}>
+          {#each rows as { scene, track }, i (track.id)}
+            <div class="item" class:dragging={drag?.id === track.id} class:drop-before={bar === i}>
+              {@render tag(scene, track.id, section.id, track.kind === 'playlist')}
               <TrackCard {track} sceneId={scene.id} />
             </div>
           {:else}
@@ -73,16 +151,17 @@
       </div>
     {/each}
 
-    <div class="box">
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div class="box" ondragover={(e) => onDragOver(e, 'sfx', [])} ondrop={onDrop} ondragleave={onDragLeave}>
       <h3>Efeitos <span class="muted count">{effects.length}</span></h3>
-      <div class="list">
+      <div class="list" class:drop-end={drop?.section === 'sfx'}>
         {#if effects.length === 0}
           <span class="muted none">Nenhum efeito.</span>
         {:else}
           <div class="grid">
             {#each effects as { scene, sfx } (sfx.id)}
-              <div class="effect">
-                <button class="scene-chip" title="Abrir a cena «{scene.name}»" onclick={() => viewScene(scene.id)}>{scene.name}</button>
+              <div class="effect" class:dragging={drag?.id === sfx.id}>
+                {@render tag(scene, sfx.id, 'sfx', false)}
                 <SfxCard {sfx} sceneId={scene.id} />
               </div>
             {/each}
@@ -169,15 +248,19 @@
     margin-left: 0.2rem;
   }
   .list {
+    position: relative;
     flex: 1 1 24rem;
     min-width: 0;
     display: grid;
+    /* Never wider than the box, whatever the cards hold. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
   }
   .none {
     padding: 0.7rem 0;
   }
   .item {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 0.5rem;
@@ -185,6 +268,48 @@
   .item > :global(.track) {
     flex: 1;
     min-width: 0;
+  }
+  /* The scene name takes room a scene's own view has, so titles give some up. */
+  .item :global(.title) {
+    min-width: 8rem;
+  }
+  .dragging {
+    opacity: 0.4;
+  }
+  /* Insertion bar: above the row it lands before, or at the end of the section. */
+  .item.drop-before::before,
+  .list.drop-end::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 3px;
+    border-radius: 2px;
+    background: var(--accent);
+    pointer-events: none;
+  }
+  .item.drop-before::before {
+    top: calc(-0.25rem - 2px);
+  }
+  .list.drop-end::after {
+    bottom: -0.35rem;
+  }
+  .tag {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .grip {
+    cursor: grab;
+    color: var(--muted);
+    user-select: none;
+    padding: 0.2rem 0.1rem;
+    font-size: 1.1rem;
+    line-height: 1;
+  }
+  .grip:active {
+    cursor: grabbing;
   }
   /* The scene a sound belongs to; a button, since it opens that scene. */
   .scene-chip {
@@ -227,8 +352,13 @@
     min-width: 0;
   }
   .effect .scene-chip {
-    justify-self: start;
-    max-width: 100%;
+    flex: 0 1 auto;
+  }
+  /* Too narrow for a card on one line: let its controls wrap. */
+  @media (max-width: 1240px) {
+    .item > :global(.track) {
+      flex-wrap: wrap;
+    }
   }
   /* Narrow screens: the scene name sits above its card instead of beside it. */
   @media (max-width: 700px) {
@@ -238,9 +368,7 @@
       gap: 0.3rem;
     }
     .scene-chip {
-      flex: 0 0 auto;
-      align-self: flex-start;
-      max-width: 100%;
+      flex: 0 1 auto;
     }
   }
 </style>
