@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte'
-  import { session } from '../lib/state.svelte'
+  import { session, runtime } from '../lib/state.svelte'
   import type { RegisterOptions } from '../lib/state.svelte'
   import PlayerHost from './PlayerHost.svelte'
 
@@ -22,6 +22,12 @@
         const volume = untrack(() => s.volume)
         list.push({ id: s.id, options: { ytId: s.ytId, kind: 'video', loop: false, shuffle: false, volume } })
       }
+    }
+    // Sounds just removed keep their player while the removal can be undone.
+    for (const { track: t, sfx: s } of runtime.removed) {
+      if (list.some((p) => p.id === (t ?? s)!.id)) continue
+      if (t) list.push({ id: t.id, options: { ytId: t.ytId, kind: t.kind, loop: true, shuffle: t.shuffle, volume: t.volume, endAt: t.endAt } })
+      if (s) list.push({ id: s.id, options: { ytId: s.ytId, kind: 'video', loop: false, shuffle: false, volume: s.volume } })
     }
     return list.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   })

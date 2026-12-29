@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, runtime, setMaster, setAmbienceMaster, stopAll, exportSession, importSession, boardState } from '../lib/state.svelte'
+  import { session, runtime, setMaster, setAmbienceMaster, stopAll, exportSession, importSession, boardState, useDriveVersion, keepLocalVersion } from '../lib/state.svelte'
   import { currentLink } from '../lib/sync'
 
   let fileInput = $state<HTMLInputElement>()
@@ -61,6 +61,18 @@
   <button class:primary={runtime.showHelp} onclick={() => (runtime.showHelp = !runtime.showHelp)}>?</button>
 </header>
 
+{#if runtime.conflict}
+  <aside class="help conflict row" role="alert">
+    <span>
+      A Drive tem uma versão feita noutro computador, de
+      {new Date(runtime.conflict.savedAt).toLocaleString('pt-PT', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })}, e esta página
+      também mudou. Com qual ficas?
+    </span>
+    <button class="primary" onclick={useDriveVersion}>Usar a da Drive</button>
+    <button onclick={keepLocalVersion}>Manter a daqui</button>
+  </aside>
+{/if}
+
 {#if runtime.showLink}
   <aside class="help sync">
     <p>
@@ -105,6 +117,7 @@
       <li>O botão <kbd>⧉</kbd> de uma faixa ou efeito copia o link do YouTube e deixa-o pronto a colar: no fundo de qualquer cena escolhe onde, Música, Batalha, Ambiente ou Efeitos. A cópia fica com o mesmo volume e definições.</li>
       <li>O campo <kbd>fim</kbd> de cada vídeo corta a faixa mais cedo: escreve <kbd>1:30</kbd> e ela volta ao início nesse ponto, com o mesmo fade. Vazio toca até ao fim.</li>
       <li><kbd>Q</kbd>–<kbd>P</kbd>, <kbd>A</kbd>–<kbd>L</kbd>, <kbd>Z</kbd>–<kbd>M</kbd> disparam os efeitos da cena que está no ecrã, pela ordem em que estão.</li>
+      <li>Remover uma faixa ou um efeito pode desfazer-se durante 8 segundos, no aviso que aparece em baixo.</li>
       <li><kbd>Esc</kbd> ou <kbd>0</kbd> fazem fade out a tudo.</li>
       <li>O browser só deixa tocar som depois de um clique na página. Se uma cena não arrancar, clica em qualquer lado e tenta de novo.</li>
       <li>Todas as tracks carregam ao abrir a página e ficam pré-carregadas em silêncio, prontas a arrancar sem atraso.</li>
@@ -152,6 +165,9 @@
   .help ul {
     margin: 0.3rem 0;
     padding-left: 1.2rem;
+  }
+  .conflict {
+    border-left: 4px solid var(--accent);
   }
   .sync p {
     margin: 0.4rem 0;

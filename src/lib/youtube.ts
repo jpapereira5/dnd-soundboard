@@ -64,6 +64,10 @@ const SHAPES: Record<FadeShape, (t: number) => number> = {
 /** Overlap between the end of a looping video and its restart. */
 const LOOP_CROSSFADE_MS = FADE_MS
 const LOOP_POLL_MS = 250
+/** A pause must last this long to count: YouTube reports short ones while it seeks. */
+const PAUSE_CONFIRM_MS = 600
+/** Transient errors further apart than this do not add up towards the retry limit. */
+const RELOAD_WINDOW_MS = 60_000
 
 const ERROR_MESSAGES: Record<number, string> = {
   2: 'ID inválido',
@@ -95,6 +99,11 @@ class Voice {
   onPrimed: (() => void) | null = null
 
   constructor(private readonly volumeFor: (level: number) => number) {}
+
+  /** A fade is armed but the sound it goes with has not started yet. */
+  get waiting(): boolean {
+    return this.armed !== null
+  }
 
   get fading(): boolean {
     return this.fadeTimer !== null
@@ -303,6 +312,13 @@ export class TrackPlayer {
   /** Playlist items skipped in a row because they cannot be embedded or are gone. */
   private skips = 0
   private reloadTimer: number | null = null
+  private lastErrorAt = 0
+  /** The last thing YouTube said was an error. Stopping must not hide it. */
+  private failed = false
+  /** Paused from outside the app (media key, browser media panel). Playing from outside brings it back. */
+  private interrupted = false
+  /** Fade in of the last play(), to come back the same way after a reload. */
+  private lastFade = 0
   private onStatus?: TrackPlayerOptions['onStatus']
   private onTitle?: TrackPlayerOptions['onTitle']
   private onActive?: TrackPlayerOptions['onActive']
@@ -337,18 +353,21 @@ export class TrackPlayer {
    * Throw the YouTube players away and build them again from scratch.
    * Used after "erro do leitor HTML5" (code 5), which the player never
    * recovers from on its own but which a fresh load usually clears.
+   * With `resume` the track starts again as soon as the new player is ready.
    */
-  reload() {
+  reload(resume = false) {
     if (this.destroyed) return
     if (this.reloadTimer !== null) {
       clearTimeout(this.reloadTimer)
       this.reloadTimer = null
     }
     this.stopLoopWatch()
-    this.active = false
+    this.active = resume
     this.stopping = false
+    this.failed = false
+    this.interrupted = false
     this.announce()
-    this.pendingPlay = null
+    this.pendingPlay = resume ? this.lastFade : null
     this.ready = false
     this.current = 0
     for (const voice of this.voices) voice.destroy()
@@ -430,6 +449,8 @@ export class TrackPlayer {
     const S = YT.PlayerState
     if (state === S.PLAYING) {
       this.skips = 0
+      this.failed = false
+      if (this.interrupted && index === this.current) return this.comeBack(voice)
       if (voice.handlePlaying()) {
         // Priming done: the track is armed and can start without delay.
         if (index === this.current && !this.active) this.onStatus?.('idle')
@@ -442,6 +463,8 @@ export class TrackPlayer {
         // first crossfade starts as promptly as the later ones.
         for (const other of this.voices) if (other !== voice) enqueuePrime(this, other)
       }
+    } else if (state === S.PAUSED) {
+      window.setTimeout(() => this.checkPaused(voice), PAUSE_CONFIRM_MS)
     } else if (state === S.ENDED) {
       if (index !== this.current) {
         voice.pause()
@@ -462,6 +485,35 @@ export class TrackPlayer {
     }
   }
 
+  /**
+   * The app pauses a voice only after it stops counting as active, so an
+   * active one that stays paused was paused by something else: a media key,
+   * the browser's media panel, YouTube itself. Show it as stopped, since
+   * there is no sound, and remember it in case the same thing resumes it.
+   */
+  private checkPaused(voice: Voice) {
+    if (this.destroyed || !this.active || this.stopping || voice !== this.voice || voice.waiting || voice.priming) return
+    if (voice.player?.getPlayerState() !== YT.PlayerState.PAUSED) return
+    voice.cancelFade()
+    for (const other of this.voices) if (other !== voice) other.cut()
+    this.stopLoopWatch()
+    this.active = false
+    this.interrupted = this.loop
+    this.announce()
+    this.onStatus?.('idle')
+  }
+
+  /** Resumed from outside after checkPaused: pick up where it was. */
+  private comeBack(voice: Voice) {
+    this.interrupted = false
+    this.active = true
+    this.announce()
+    this.startLoopWatch()
+    const ms = Math.round(this.lastFade * (1 - voice.level))
+    this.onStatus?.(ms > 0 ? 'fading' : 'playing')
+    voice.fadeTo(1, ms, 'scene', () => this.onStatus?.('playing'))
+  }
+
   private handleError(code: number) {
     // In a playlist, 100/101/150 concern the current item only: the owner
     // of that one video blocked embedding or removed it. YouTube stops on
@@ -472,17 +524,38 @@ export class TrackPlayer {
       this.voices[0].player?.nextVideo()
       return
     }
-    this.active = false
-    this.announce()
-    this.stopLoopWatch()
-    this.onStatus?.('error', ERROR_MESSAGES[code] ?? `erro ${code}`)
+    if (this.reloadTimer !== null) return
+    const now = performance.now()
+    if (now - this.lastErrorAt > RELOAD_WINDOW_MS) this.reloads = 0
+    this.lastErrorAt = now
     // Code 5 is usually transient (many players loading at once). Retry a
     // few times with growing delays; the card also offers a manual retry.
-    if (code === 5 && this.reloads < 3 && this.reloadTimer === null) {
+    const retry = code === 5 && this.reloads < 3
+    // A looping track that was sounding must come back by itself. It stays
+    // active meanwhile, so a stop or another scene still reaches it.
+    const resume = retry && this.loop && this.active && !this.stopping
+    this.stopLoopWatch()
+    for (const voice of this.voices) voice.cancelFade()
+    this.stopping = false
+    this.interrupted = false
+    // Broken until reloaded: a play() meanwhile waits for the new player.
+    if (retry) this.ready = false
+    if (resume) {
+      this.pendingPlay = this.lastFade
+      this.onStatus?.('loading')
+    } else {
+      this.active = false
+      this.pendingPlay = null
+      this.failed = true
+      this.onStatus?.('error', ERROR_MESSAGES[code] ?? `erro ${code}`)
+    }
+    this.announce()
+    if (retry) {
       this.reloads += 1
       this.reloadTimer = window.setTimeout(() => {
         this.reloadTimer = null
-        this.reload()
+        // Whatever was asked while it waited counts: stopped stays silent, started plays.
+        this.reload(this.loop && this.active)
       }, 1500 * this.reloads)
     }
   }
@@ -555,10 +628,20 @@ export class TrackPlayer {
   play(fadeMs: number) {
     if (this.destroyed) return
     const voice = this.voice
-    if (!this.ready || !voice.player) {
+    this.lastFade = fadeMs
+    if (!this.ready || !voice?.player) {
+      // Active from now on, so the board shows it loading and can stop it.
       this.pendingPlay = fadeMs
+      this.active = true
+      this.stopping = false
+      this.announce()
       this.onStatus?.('loading')
       return
+    }
+    if (this.interrupted) {
+      // Start over with its fade in, not at the volume it was paused at.
+      this.interrupted = false
+      voice.level = 0
     }
     // Called during a fade out: the video is still playing, so leave it
     // where it is and just bring the volume back up. Seeking to the start
@@ -611,12 +694,19 @@ export class TrackPlayer {
   stop(fadeMs: number) {
     if (this.destroyed) return
     this.pendingPlay = null
+    if (this.interrupted) {
+      this.interrupted = false
+      this.voice.cut()
+    }
+    // Nothing sounding: leave the status alone, it may be an error or still loading.
+    if (!this.active) return
+    // Already leaving: a second stop must not stretch the fade.
+    if (this.stopping && fadeMs > 0) return
     this.stopLoopWatch()
-    if (!this.ready || !this.active) {
+    if (!this.ready) {
       this.active = false
-      this.stopping = false
       this.announce()
-      this.onStatus?.('idle')
+      this.onStatus?.('loading')
       return
     }
     this.stopping = true

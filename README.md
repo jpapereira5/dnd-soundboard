@@ -11,8 +11,9 @@ Mesa de som para sessões de D&D que corre inteiramente no browser. Toca vários
 - **Copiar e colar**: o botão `⧉` de uma faixa ou efeito copia o link do YouTube para a área de transferência e deixa-o pronto a colar; no fundo de qualquer cena aparece "Colar em" com os quatro destinos. A cópia mantém volume, shuffle, fim e fade.
 - **Atalhos**: `1`–`9` ativam cenas, `Q`–`P`, `A`–`L`, `Z`–`M` disparam os efeitos da cena no ecrã, pela ordem em que estão (arrastam-se pela pega para reordenar), `Esc` faz fade out a tudo.
 - **Persistência** em `localStorage`, com exportação e importação em JSON.
+- **Desfazer**: remover uma faixa ou um efeito pode desfazer-se durante 8 segundos; se estava a tocar, volta a entrar.
 - **Link**: a sessão inteira vai comprimida no link da página (`#s=…`), que é atualizado a cada alteração. O botão "Link" copia-o; abri-lo noutro computador carrega essa sessão, se for mais recente do que a que lá está. Sem conta nem serviço externo.
-- **Envio automático para o Drive**: com um Google Form configurado em `src/lib/publish.ts`, cada alteração envia o link para a folha de respostas desse form, que fica assim sempre com a versão mais recente. Ver `LINK.md`.
+- **Envio automático para o Drive**: com um Google Form configurado em `src/lib/publish.ts`, cada alteração envia o link para a folha de respostas desse form, que fica assim sempre com a versão mais recente. Se outro computador tiver mudado a sessão entretanto, a página pergunta qual das duas fica. Ver `LINK.md`.
 
 ## Limitações conhecidas
 

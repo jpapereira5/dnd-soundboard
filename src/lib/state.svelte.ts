@@ -101,6 +101,16 @@ export const session = $state<Session>(load())
 /** Value of runtime.viewSceneId while the library of every scene's sounds is on screen. */
 export const ALL_VIEW = '*'
 
+/** A removed track or effect. Its player stays alive too, so undoing brings the sound back in place. */
+export interface Removed {
+  sceneId: string
+  /** Where it was in the scene's list. */
+  index: number
+  wasPlaying: boolean
+  track?: Track
+  sfx?: Sfx
+}
+
 export const runtime = $state({
   /** Scene shown in the UI, or ALL_VIEW for the library of every scene's sounds. */
   viewSceneId: (session.scenes[0]?.id ?? null) as string | null,
@@ -125,6 +135,10 @@ export const runtime = $state({
   publish: { enabled: PUBLISH_ENABLED, status: 'idle' as 'idle' | 'pending' | 'sent' | 'error', at: 0, message: '' },
   /** Automatic read of the latest link from the Drive sheet on open. */
   cloud: { enabled: READ_ENABLED, status: 'idle' as 'idle' | 'checking' | 'updated' | 'current' | 'error', at: 0, message: '' },
+  /** A Drive version made elsewhere while this copy also changed. The user picks one; nothing is sent until then. */
+  conflict: null as Session | null,
+  /** Tracks and effects just removed, kept for a while so the removal can be undone. */
+  removed: [] as Removed[],
 })
 
 /** JSON of the session without savedAt: what counts as a real change. */
@@ -142,7 +156,9 @@ function persist() {
   const changed = content !== lastContent
   if (changed) {
     lastContent = content
-    if (!applyingRemote) untrack(() => (session.savedAt = Date.now()))
+    // Always later than the version it was made on, even if that one came
+    // from a computer whose clock runs ahead.
+    if (!applyingRemote) untrack(() => (session.savedAt = Math.max(Date.now(), session.savedAt + 1)))
   }
   localStorage.setItem(STORAGE_KEY, JSON.stringify(session))
   writeLink(session)
@@ -159,18 +175,48 @@ function schedulePublish() {
   if (!PUBLISH_ENABLED) return
   if (publishTimer !== null) clearTimeout(publishTimer)
   runtime.publish.status = 'pending'
-  publishTimer = window.setTimeout(async () => {
+  publishTimer = window.setTimeout(() => {
     publishTimer = null
-    try {
-      await publishLink(currentLink())
-      runtime.publish.status = 'sent'
-      runtime.publish.at = Date.now()
-      runtime.publish.message = ''
-    } catch (e) {
-      runtime.publish.status = 'error'
-      runtime.publish.message = e instanceof Error ? e.message : String(e)
-    }
+    void syncNow()
   }, PUBLISH_DEBOUNCE_MS)
+}
+
+async function publish() {
+  // The address bar is rewritten by an effect, which may not have run yet.
+  writeLink(session)
+  const at = session.savedAt
+  const scenes = JSON.stringify(session.scenes)
+  try {
+    await publishLink(currentLink())
+    markSynced(at, scenes)
+    runtime.publish.status = 'sent'
+    runtime.publish.at = Date.now()
+    runtime.publish.message = ''
+  } catch (e) {
+    runtime.publish.status = 'error'
+    runtime.publish.message = e instanceof Error ? e.message : String(e)
+  }
+}
+
+// `syncedAt` is the savedAt of the last version this browser knows to be in
+// the Drive. Comparing with it, not only with the local savedAt, tells an
+// edit made on an up-to-date copy from one made on a stale copy: the second
+// one must not replace a newer version it never saw.
+const SYNCED_KEY = 'dnd-soundboard-synced'
+let syncedAt = loadSyncedAt()
+/** The scenes as they were at syncedAt; null when that is not known. */
+let syncedScenes = syncedAt === session.savedAt ? JSON.stringify(session.scenes) : null
+
+function loadSyncedAt(): number {
+  const raw = localStorage.getItem(SYNCED_KEY)
+  // Browsers from before this marker sent every change, so assume theirs arrived.
+  return raw === null ? session.savedAt : Number(raw) || 0
+}
+
+function markSynced(at: number, scenes = JSON.stringify(session.scenes)) {
+  syncedAt = at
+  syncedScenes = scenes
+  localStorage.setItem(SYNCED_KEY, String(at))
 }
 
 // A link with a newer session wins over what this browser had. Then write the
@@ -183,48 +229,125 @@ $effect.root(() => {
   $effect(persist)
 })
 
+/** Takes over a Drive version, keeping it out of the "local edit" path. */
+function adoptRemote(data: Session) {
+  // Mark the content as already known so persist() does not stamp it as a local edit.
+  lastContent = contentOf(data)
+  applyingRemote = true
+  try {
+    applySession(data)
+  } finally {
+    applyingRemote = false
+  }
+  runtime.conflict = null
+  markSynced(data.savedAt)
+  runtime.cloud.status = 'updated'
+  runtime.cloud.at = Date.now()
+}
+
+/** Conflict, answered with the Drive version. */
+export function useDriveVersion() {
+  if (!runtime.conflict) return
+  adoptRemote($state.snapshot(runtime.conflict) as Session)
+  runtime.publish.status = 'idle'
+}
+
+/** Conflict, answered with this computer's version, which becomes the newest. */
+export function keepLocalVersion() {
+  const other = runtime.conflict
+  if (!other) return
+  session.savedAt = Math.max(Date.now(), other.savedAt + 1)
+  runtime.conflict = null
+  void publish()
+}
+
+let syncing = false
+let syncAgain = false
+
+/** One sync at a time; a request that arrives meanwhile runs right after. */
+async function syncNow() {
+  if (syncing) {
+    syncAgain = true
+    return
+  }
+  syncing = true
+  try {
+    await syncOnce()
+  } finally {
+    syncing = false
+  }
+  if (syncAgain) {
+    syncAgain = false
+    void syncNow()
+  }
+}
+
 /**
- * Reads the newest link from the Drive sheet and adopts its session when it
- * is newer than the local one. Runs on open and whenever the tab comes back
- * into view. When the local copy is the newer one, it is sent up instead.
+ * Reads the newest version from the Drive, then adopts it, sends the local
+ * one, or asks. Runs on open, when the tab comes back into view, when the
+ * network returns and after each change, so a change is never sent without
+ * first looking at what is there.
  */
-async function pullLatest() {
-  if (!READ_ENABLED || !navigator.onLine) return
+async function syncOnce() {
+  if (!READ_ENABLED) return publish()
+  if (!navigator.onLine) {
+    if (runtime.publish.status === 'pending') {
+      runtime.publish.status = 'error'
+      runtime.publish.message = 'sem internet, envia quando voltar'
+    }
+    return
+  }
   runtime.cloud.status = 'checking'
   try {
     const link = await fetchLatestLink()
     const d = link ? (sessionFromUrl(link) as Partial<Session> | null) : null
     if (d && Array.isArray(d.scenes)) {
       const data = normalize(d)
-      if (data.savedAt > session.savedAt) {
-        // Mark the content as already known so persist() does not stamp it as a local edit.
-        lastContent = contentOf(data)
-        applyingRemote = true
-        try {
-          applySession(data)
-        } finally {
-          applyingRemote = false
+      const edited = session.savedAt > syncedAt
+      if (data.savedAt === session.savedAt || contentOf(data) === contentOf(session)) {
+        if (data.savedAt > session.savedAt) return adoptRemote(data)
+        runtime.conflict = null
+        markSynced(session.savedAt)
+        if (runtime.publish.status === 'pending') runtime.publish.status = 'idle'
+      } else if (edited && data.savedAt > syncedAt) {
+        // Both sides changed since they last agreed.
+        if (JSON.stringify(session.scenes) !== syncedScenes) {
+          runtime.conflict = data
+          runtime.publish.status = 'idle'
+        } else {
+          // Only a master volume moved here: keep it, on top of the newer scenes.
+          const { master, ambienceMaster } = session
+          adoptRemote(data)
+          setMaster(master)
+          setAmbienceMaster(ambienceMaster)
+          return
         }
-        runtime.cloud.status = 'updated'
-        runtime.cloud.at = Date.now()
-        return
+      } else if (data.savedAt > session.savedAt) {
+        return adoptRemote(data)
+      } else {
+        await publish()
       }
-      if (data.savedAt < session.savedAt) schedulePublish()
     } else {
-      schedulePublish()
+      await publish()
     }
     runtime.cloud.status = 'current'
     runtime.cloud.at = Date.now()
   } catch (e) {
     runtime.cloud.status = 'error'
     runtime.cloud.message = e instanceof Error ? e.message : String(e)
+    // Sending without knowing what is there could bury a newer version.
+    if (runtime.publish.status === 'pending') {
+      runtime.publish.status = 'error'
+      runtime.publish.message = 'não consegui ler a Drive, tenta de novo na próxima alteração'
+    }
   }
 }
 
-pullLatest()
+void syncNow()
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState === 'visible') pullLatest()
+  if (document.visibilityState === 'visible') void syncNow()
 })
+window.addEventListener('online', () => void syncNow())
 
 // ---------------------------------------------------------------------------
 // Player registry (plain Map, not reactive on purpose)
@@ -304,7 +427,8 @@ function findTrack(id: string): Track | undefined {
     const track = scene.tracks.find((t) => t.id === id)
     if (track) return track
   }
-  return undefined
+  // One just removed is still fading out, with its own group and fade.
+  return runtime.removed.find((r) => r.track?.id === id)?.track
 }
 
 function findSfx(id: string): Sfx | undefined {
@@ -577,6 +701,7 @@ export function removeScene(sceneId: string) {
   if (index < 0) return
   for (const track of session.scenes[index].tracks) unregisterPlayer(track.id)
   for (const sfx of session.scenes[index].sfx) unregisterPlayer(sfx.id)
+  runtime.removed = runtime.removed.filter((r) => r.sceneId !== sceneId)
   session.scenes.splice(index, 1)
   if (runtime.activeSceneId === sceneId) runtime.activeSceneId = null
   if (runtime.viewSceneId === sceneId) runtime.viewSceneId = session.scenes[Math.max(0, index - 1)]?.id ?? null
@@ -695,7 +820,8 @@ export function trackToSfx(sceneId: string, trackId: string, target: number) {
   if (!track || track.kind !== 'video') return
   const sfx = addSfx(sceneId, track.ytId, track.title, track.volume)
   if (sfx) moveSfxTo(sceneId, sfx.id, target)
-  removeTrack(sceneId, trackId)
+  const scene = session.scenes.find((s) => s.id === sceneId)
+  if (scene) scene.tracks = scene.tracks.filter((t) => t.id !== trackId)
 }
 
 /** Moves an effect to position `target` in its scene. Its key follows its position; its player is untouched. */
@@ -714,14 +840,50 @@ export function sfxToTrack(sceneId: string, sfxId: string, group: Group, target:
   if (!sfx) return
   const track = addTrack(sceneId, group, sfx.ytId, 'video', sfx.title, { volume: sfx.volume })
   if (track) moveTrackTo(sceneId, track.id, group, target)
-  removeSfx(sceneId, sfxId)
+  const scene = session.scenes.find((s) => s.id === sceneId)
+  if (scene) scene.sfx = scene.sfx.filter((s) => s.id !== sfxId)
 }
 
+/** How long a removal can be undone. Longer than a fade, so the sound leaves before its player does. */
+const UNDO_MS = 8000
+
+/** Takes a sound out of the undo list for good, player included (see Players.svelte). */
+export function forgetRemoved(id: string) {
+  runtime.removed = runtime.removed.filter((r) => (r.track ?? r.sfx)!.id !== id)
+}
+
+function keepForUndo(entry: Removed) {
+  const id = (entry.track ?? entry.sfx)!.id
+  runtime.removed.push(entry)
+  window.setTimeout(() => forgetRemoved(id), UNDO_MS)
+}
+
+/** Removes a track with a fade out. It can be undone for a few seconds. */
 export function removeTrack(sceneId: string, trackId: string) {
   const scene = session.scenes.find((s) => s.id === sceneId)
-  if (!scene) return
-  unregisterPlayer(trackId)
+  const index = scene?.tracks.findIndex((t) => t.id === trackId) ?? -1
+  if (!scene || index < 0) return
+  const track = scene.tracks[index]
+  const wasPlaying = !!runtime.live[trackId]
+  stopTrack(track)
+  keepForUndo({ sceneId, index, wasPlaying, track: $state.snapshot(track) as Track })
   scene.tracks = scene.tracks.filter((t) => t.id !== trackId)
+}
+
+/** Puts a removed sound back where it was, playing again if it was and nothing took its place. */
+export function undoRemove(id: string) {
+  const entry = runtime.removed.find((r) => (r.track ?? r.sfx)!.id === id)
+  const scene = session.scenes.find((s) => s.id === entry?.sceneId)
+  if (entry && scene && sceneOfId(id) === undefined) {
+    const { track, sfx } = $state.snapshot(entry) as Removed
+    if (track) scene.tracks.splice(entry.index, 0, track)
+    if (sfx) scene.sfx.splice(entry.index, 0, sfx)
+  }
+  forgetRemoved(id)
+  const back = scene?.tracks.find((t) => t.id === id)
+  if (!entry?.wasPlaying || !scene || !back || runtime.activeSceneId !== scene.id) return
+  const replaced = back.group !== 'ambience' && scene.tracks.some((t) => t.group !== 'ambience' && runtime.live[t.id])
+  if (!replaced) playTrack(back)
 }
 
 export function addSfx(sceneId: string, ytId: string, title = '', volume = 100): Sfx | null {
@@ -732,10 +894,13 @@ export function addSfx(sceneId: string, ytId: string, title = '', volume = 100):
   return sfx
 }
 
+/** Removes an effect. It can be undone for a few seconds. */
 export function removeSfx(sceneId: string, sfxId: string) {
   const scene = session.scenes.find((s) => s.id === sceneId)
-  if (!scene) return
-  unregisterPlayer(sfxId)
+  const index = scene?.sfx.findIndex((s) => s.id === sfxId) ?? -1
+  if (!scene || index < 0) return
+  players.get(sfxId)?.stop(0)
+  keepForUndo({ sceneId, index, wasPlaying: false, sfx: $state.snapshot(scene.sfx[index]) as Sfx })
   scene.sfx = scene.sfx.filter((s) => s.id !== sfxId)
 }
 
@@ -808,6 +973,8 @@ function loadFromLink() {
     } finally {
       applyingRemote = false
     }
+    // Some computer made this version; what the Drive has is compared with it from here on.
+    markSynced(data.savedAt)
     runtime.link.loaded = 'newer'
   } else {
     runtime.link.loaded = data.savedAt === session.savedAt ? 'same' : 'older'

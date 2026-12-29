@@ -1,0 +1,49 @@
+<script lang="ts">
+  import { runtime, session, undoRemove, forgetRemoved } from '../lib/state.svelte'
+
+  // One line per sound just removed, each with its own Desfazer. They leave
+  // by themselves after a few seconds (see keepForUndo).
+  const sceneName = (id: string) => session.scenes.find((s) => s.id === id)?.name ?? ''
+</script>
+
+<div class="toasts" role="status">
+  {#each runtime.removed as r (r.track?.id ?? r.sfx?.id)}
+    {@const item = (r.track ?? r.sfx)!}
+    <div class="toast">
+      <span class="text">«{item.title || 'Sem nome'}» saiu de {sceneName(r.sceneId)}</span>
+      <button class="primary" onclick={() => undoRemove(item.id)}>Desfazer</button>
+      <button class="icon" title="Fechar" onclick={() => forgetRemoved(item.id)}>✕</button>
+    </div>
+  {/each}
+</div>
+
+<style>
+  .toasts {
+    position: fixed;
+    left: 50%;
+    bottom: 1rem;
+    transform: translateX(-50%);
+    z-index: 20;
+    display: grid;
+    gap: 0.4rem;
+    width: max-content;
+    max-width: calc(100vw - 2rem);
+  }
+  .toast {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.5rem 0.7rem 0.5rem 1rem;
+    background: var(--bg-3);
+    border: 1px solid var(--accent-2);
+    border-radius: var(--radius);
+    box-shadow: 0 6px 20px rgb(0 0 0 / 0.5);
+  }
+  .text {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+</style>
