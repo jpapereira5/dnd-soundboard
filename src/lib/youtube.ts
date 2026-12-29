@@ -1,3 +1,5 @@
+import { FilePlayer, STATE, type MediaPlayer } from './files'
+import { ERR, isFile } from './folder.svelte'
 import { FADE_MS, type Kind, type PlayerStatus } from './types'
 
 declare global {
@@ -12,7 +14,7 @@ let apiPromise: Promise<typeof YT> | null = null
 /** Injects the IFrame API script once and resolves when `YT.Player` is usable. */
 export function loadYouTubeApi(): Promise<typeof YT> {
   if (apiPromise) return apiPromise
-  apiPromise = new Promise((resolve) => {
+  apiPromise = new Promise((resolve, reject) => {
     if (window.YT?.Player) return resolve(window.YT)
     const previous = window.onYouTubeIframeAPIReady
     window.onYouTubeIframeAPIReady = () => {
@@ -21,6 +23,12 @@ export function loadYouTubeApi(): Promise<typeof YT> {
     }
     const script = document.createElement('script')
     script.src = 'https://www.youtube.com/iframe_api'
+    script.onerror = () => {
+      // Forget the attempt, so the next player to load tries again.
+      apiPromise = null
+      script.remove()
+      reject(new Error('YouTube unreachable'))
+    }
     document.head.appendChild(script)
   })
   return apiPromise
@@ -75,17 +83,23 @@ const ERROR_MESSAGES: Record<number, string> = {
   100: 'vídeo não encontrado',
   101: 'o autor não permite embed',
   150: 'o autor não permite embed',
+  [ERR.MISSING]: 'não está na pasta',
+  [ERR.UNREADABLE]: 'não consegui ler o ficheiro',
+  [ERR.LOCKED]: 'clica em Pasta',
+  [ERR.NO_FOLDER]: 'falta a pasta',
+  [ERR.UNSUPPORTED]: 'ficheiros só no Chrome ou Edge',
+  [ERR.OFFLINE]: 'sem internet',
 }
 
 /**
- * One YT.Player plus its own fade envelope (`level`, 0..1).
+ * One player, YouTube or file, plus its own fade envelope (`level`, 0..1).
  * Volume applied = 100 * gain * master * level. The shape of a fade lives
  * in how `level` moves over time (see FadeShape), not here. `gain` already
  * carries the slider curve (see `sliderToGain`). The value is passed
  * unrounded: a whole-number step from 0 to 1 is too coarse at the quiet end.
  */
 class Voice {
-  player: YT.Player | null = null
+  player: MediaPlayer | null = null
   ready = false
   level = 0
   private fadeTimer: number | null = null
@@ -144,7 +158,7 @@ class Voice {
   }
 
   get playing(): boolean {
-    return this.ready && this.player?.getPlayerState() === YT.PlayerState.PLAYING
+    return this.ready && this.player?.getPlayerState() === STATE.PLAYING
   }
 
   /**
@@ -379,13 +393,25 @@ export class TrackPlayer {
   private createVoice(host: HTMLElement, index: number) {
     const voice = new Voice((level) => 100 * this.gain * this.master * level)
     this.voices.push(voice)
+    if (isFile(this.ytId)) {
+      voice.player = new FilePlayer(this.ytId, {
+        onReady: () => {
+          // A file buffers by itself, with no silent run.
+          voice.buffered = true
+          this.handleReady(index)
+        },
+        onState: (state) => this.handleState(index, state),
+        onError: (code) => this.handleError(code),
+      })
+      return
+    }
     // The API replaces the target element with the iframe, so give it a
     // throwaway child rather than a node Svelte owns.
     const target = document.createElement('div')
     host.appendChild(target)
 
     loadYouTubeApi().then((yt) => {
-      if (this.destroyed) return
+      if (this.destroyed || !this.voices.includes(voice)) return
       const playerVars: YT.PlayerVars = {
         autoplay: 0,
         controls: 0,
@@ -410,6 +436,8 @@ export class TrackPlayer {
           onError: (e) => this.handleError(e.data),
         },
       })
+    }, () => {
+      if (!this.destroyed && this.voices.includes(voice)) this.handleError(ERR.OFFLINE)
     })
   }
 
@@ -429,24 +457,26 @@ export class TrackPlayer {
 
     this.ready = true
     if (this.kind === 'playlist' && voice.player) {
-      voice.player.setLoop(this.loop)
-      voice.player.setShuffle(this.shuffle)
+      voice.player.setLoop?.(this.loop)
+      voice.player.setShuffle?.(this.shuffle)
     }
     this.emitTitle(voice)
     if (this.pendingPlay !== null) {
       const fade = this.pendingPlay
       this.pendingPlay = null
       this.play(fade)
+    } else if (voice.buffered) {
+      this.onStatus?.('idle')
     } else {
       // Stays 'loading' until the priming run has buffered the video.
       enqueuePrime(this, voice)
     }
   }
 
-  private handleState(index: number, state: YT.PlayerState) {
+  private handleState(index: number, state: number) {
     if (this.destroyed) return
     const voice = this.voices[index]
-    const S = YT.PlayerState
+    const S = STATE
     if (state === S.PLAYING) {
       this.skips = 0
       this.failed = false
@@ -493,7 +523,7 @@ export class TrackPlayer {
    */
   private checkPaused(voice: Voice) {
     if (this.destroyed || !this.active || this.stopping || voice !== this.voice || voice.waiting || voice.priming) return
-    if (voice.player?.getPlayerState() !== YT.PlayerState.PAUSED) return
+    if (voice.player?.getPlayerState() !== STATE.PAUSED) return
     voice.cancelFade()
     for (const other of this.voices) if (other !== voice) other.cut()
     this.stopLoopWatch()
@@ -521,7 +551,7 @@ export class TrackPlayer {
     // against a list where every item is blocked.
     if (this.kind === 'playlist' && (code === 100 || code === 101 || code === 150) && this.skips < 10) {
       this.skips += 1
-      this.voices[0].player?.nextVideo()
+      this.voices[0].player?.nextVideo?.()
       return
     }
     if (this.reloadTimer !== null) return
@@ -629,6 +659,8 @@ export class TrackPlayer {
     if (this.destroyed) return
     const voice = this.voice
     this.lastFade = fadeMs
+    // Never loaded, for lack of internet for example: asking to play tries again.
+    if (this.failed && !this.ready) return this.reload(true)
     if (!this.ready || !voice?.player) {
       // Active from now on, so the board shows it loading and can stop it.
       this.pendingPlay = fadeMs
@@ -675,6 +707,8 @@ export class TrackPlayer {
   playOnce() {
     if (this.destroyed) return
     const voice = this.voices[0]
+    this.lastFade = 0
+    if (this.failed && !this.ready) return this.reload(true)
     if (!this.ready || !voice.player) {
       this.pendingPlay = 0
       return
@@ -726,6 +760,11 @@ export class TrackPlayer {
     })
   }
 
+  /** The internet or the folder is back: load again if that never worked. */
+  recover() {
+    if (this.failed && !this.ready) this.reload()
+  }
+
   /** Queue every voice that has not played yet for buffering. Retried after the first user gesture. */
   prime() {
     if (this.destroyed || this.active) return
@@ -744,7 +783,7 @@ export class TrackPlayer {
 
   setLoop(loop: boolean) {
     this.loop = loop
-    if (this.kind === 'playlist' && this.ready) this.voices[0].player?.setLoop(loop)
+    if (this.kind === 'playlist' && this.ready) this.voices[0].player?.setLoop?.(loop)
   }
 
   /** Seconds, or undefined to play to the end. Takes effect at the next poll. */
@@ -754,11 +793,11 @@ export class TrackPlayer {
 
   setShuffle(shuffle: boolean) {
     this.shuffle = shuffle
-    if (this.kind === 'playlist' && this.ready) this.voices[0].player?.setShuffle(shuffle)
+    if (this.kind === 'playlist' && this.ready) this.voices[0].player?.setShuffle?.(shuffle)
   }
 
   nextInPlaylist() {
-    if (this.kind === 'playlist' && this.ready) this.voices[0].player?.nextVideo()
+    if (this.kind === 'playlist' && this.ready) this.voices[0].player?.nextVideo?.()
   }
 
   destroy() {

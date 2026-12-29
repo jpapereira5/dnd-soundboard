@@ -1,6 +1,6 @@
 # D&D Soundboard
 
-Mesa de som para sessões de D&D que corre inteiramente no browser. Toca vários vídeos ou playlists do YouTube ao mesmo tempo, cada um com volume próprio, fade in/out e loop.
+Mesa de som para sessões de D&D que corre inteiramente no browser. Toca vários vídeos, playlists do YouTube ou ficheiros de áudio ao mesmo tempo, cada um com volume próprio, fade in/out e loop.
 
 ## Funcionalidades
 
@@ -8,7 +8,9 @@ Mesa de som para sessões de D&D que corre inteiramente no browser. Toca vários
 - **Separador "♪ Todas"**: os sons de todas as cenas numa só vista, divididos por Música, Batalha, Ambiente e Efeitos, com os mesmos controlos. O nome da cena ao lado de cada som abre essa cena. Também dali se adicionam ou colam sons, escolhendo a cena que os recebe, e se arrastam pela pega para reordenar ou mudar de secção, sem mudar de cena. Uma faixa que passa a efeito perde o ponto de fim e o fade; as playlists não podem ser efeitos.
 - **Quatro grupos por cena**: Música e Batalha alternam, tocar uma faz fade out à outra; Ambiente toca sempre com a cena; Efeitos são sons curtos disparados por botão ou tecla, sem loop, que tocam por cima do que estiver a soar sem parar nada. Fade in numa cena toca a primeira faixa de Música e a primeira de Ambiente; o botão de cada grupo (Música, Batalha, Ambiente) faz fade in ao grupo: à primeira faixa, ou, no Ambiente, a todas. Play numa faixa ou num grupo torna a cena dela a ativa e faz fade out ao que tocava noutras cenas. As faixas arrastam-se pela pega para reordenar ou mudar de grupo; a primeira de cada grupo é a principal.
 - **Tracks**: vídeo ou playlist do YouTube, sempre em loop. Volume independente, shuffle em playlists. O botão `Fade` de cada faixa, ligado por defeito, desliga só o fade de entrada dessa faixa; a saída faz sempre fade. Um vídeo pode ter um ponto de fim (campo `fim`, ex. `1:30`): o loop acontece aí em vez do fim real, com o mesmo crossfade, útil para cortar outros e cartões finais.
-- **Copiar e colar**: o botão `⧉` de uma faixa ou efeito copia o link do YouTube para a área de transferência e deixa-o pronto a colar; no fundo de qualquer cena aparece "Colar em" com os quatro destinos. A cópia mantém volume, shuffle, fim e fade.
+- **Ficheiros**: um som também pode ser um ficheiro de áudio de uma pasta do computador, escolhida uma vez com o botão `Pasta`. A página lê-os dali, sem os enviar para lado nenhum; a sessão guarda só o caminho dentro da pasta. Uma pasta da Google Drive sincronizada pela app de computador serve todos os computadores. Usa os mesmos fades, loops e volumes. Só em Chrome e Edge, em computador.
+- **Sem internet**: escolhida a pasta, a página fica guardada no browser e abre offline, com os ficheiros a tocar. As faixas do YouTube ficam com "sem internet".
+- **Copiar e colar**: o botão `⧉` de uma faixa ou efeito copia o link para a área de transferência e deixa-o pronto a colar; no fundo de qualquer cena aparece "Colar em" com os quatro destinos. A cópia mantém volume, shuffle, fim e fade.
 - **Atalhos**: `1`–`9` ativam cenas, `Q`–`P`, `A`–`L`, `Z`–`M` disparam os efeitos da cena no ecrã, pela ordem em que estão (arrastam-se pela pega para reordenar), `Esc` faz fade out a tudo.
 - **Persistência** em `localStorage`, com exportação e importação em JSON.
 - **Desfazer**: remover uma faixa ou um efeito pode desfazer-se durante 8 segundos; se estava a tocar, volta a entrar.
@@ -17,7 +19,7 @@ Mesa de som para sessões de D&D que corre inteiramente no browser. Toca vários
 
 ## Limitações conhecidas
 
-- Só funciona com o leitor oficial do YouTube (IFrame API). Não há acesso ao áudio bruto, logo não há equalizador.
+- O YouTube só toca pelo leitor oficial (IFrame API). Não há acesso ao áudio bruto, logo não há equalizador.
 - Vídeos monetizados podem mostrar anúncios. YouTube Premium na conta do browser resolve.
 - Os leitores do YouTube ficam na página com altura zero: só há áudio. Os termos do YouTube pedem um leitor visível, decisão assumida pelo autor.
 - O browser só deixa tocar som depois de um clique na página.

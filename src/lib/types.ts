@@ -15,6 +15,7 @@ export const GROUPS: { id: Group; label: string }[] = [
 
 export interface Track {
   id: string
+  /** YouTube video or playlist id, or "pasta/<path>" for a file of the sound folder (see folder.svelte.ts). */
   ytId: string
   kind: Kind
   title: string

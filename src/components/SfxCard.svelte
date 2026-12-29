@@ -2,7 +2,7 @@
   import type { Snippet } from 'svelte'
   import type { Sfx } from '../lib/types'
   import { runtime, playSfx, removeSfx, applySfxVolume, retryPlayer, copySfx } from '../lib/state.svelte'
-  import { youtubeUrl, copyText } from '../lib/url'
+  import { mediaUrl, copyText } from '../lib/url'
 
   // One effect: fire button, name, copy, remove and volume. `hotkey` is the
   // key that fires it in its scene's view and `grip` its drag handle there;
@@ -11,11 +11,11 @@
 
   const status = $derived(runtime.status[sfx.id] ?? 'idle')
 
-  /** One copy: the YouTube link goes to the system clipboard, and the effect is ready to paste into any scene. */
+  /** One copy: the link goes to the system clipboard, and the effect is ready to paste into any scene. */
   let linkCopied = $state(false)
   async function copy() {
     copySfx(sfx)
-    linkCopied = await copyText(youtubeUrl(sfx.ytId, 'video'))
+    linkCopied = await copyText(mediaUrl(sfx.ytId, 'video'))
     setTimeout(() => (linkCopied = false), 1500)
   }
 </script>
@@ -35,7 +35,7 @@
     <div class="row">
       {@render grip?.()}
       <input class="name" type="text" bind:value={sfx.title} placeholder="Nome" />
-      <button class="icon" title="Copiar: o link do YouTube fica na área de transferência e o efeito pronto a colar noutra cena" onclick={copy}>{linkCopied ? '✓' : '⧉'}</button>
+      <button class="icon" title="Copiar: o link fica na área de transferência e o efeito pronto a colar noutra cena" onclick={copy}>{linkCopied ? '✓' : '⧉'}</button>
       <button class="icon danger" title="Remover efeito" onclick={() => removeSfx(sceneId, sfx.id)}>✕</button>
     </div>
     <label class="vol">

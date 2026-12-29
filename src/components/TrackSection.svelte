@@ -118,6 +118,8 @@
     flex: 1 1 24rem;
     min-width: 0;
     display: grid;
+    /* Never wider than the box, whatever the cards hold. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
     /* Room for the insertion bar and for drops into an empty group. */
     min-height: 1.5rem;
@@ -145,6 +147,12 @@
   }
   .grip:active {
     cursor: grabbing;
+  }
+  /* Too narrow for a card on one line: let its controls wrap. */
+  @media (max-width: 1100px) {
+    .item > :global(.track) {
+      flex-wrap: wrap;
+    }
   }
   .item.dragging {
     opacity: 0.4;

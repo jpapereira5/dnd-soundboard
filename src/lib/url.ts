@@ -1,3 +1,5 @@
+import { isFile } from './folder.svelte'
+
 export interface ParsedYouTube {
   videoId?: string
   playlistId?: string
@@ -6,8 +8,9 @@ export interface ParsedYouTube {
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
 const PLAYLIST_ID = /^[A-Za-z0-9_-]{13,}$/
 
-/** The canonical YouTube page for a video or playlist id. */
-export function youtubeUrl(ytId: string, kind: 'video' | 'playlist'): string {
+/** What copying a sound gives: its YouTube page, or its place in the folder. Both can be pasted in an add box. */
+export function mediaUrl(ytId: string, kind: 'video' | 'playlist'): string {
+  if (isFile(ytId)) return ytId
   return kind === 'playlist' ? `https://www.youtube.com/playlist?list=${ytId}` : `https://www.youtube.com/watch?v=${ytId}`
 }
 

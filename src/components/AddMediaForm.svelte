@@ -1,5 +1,6 @@
 <script lang="ts">
   import { parseYouTube } from '../lib/url'
+  import { folder, filePath, fileTitle, isFile } from '../lib/folder.svelte'
   import type { Kind } from '../lib/types'
 
   type Add = (ytId: string, kind: Kind, title: string) => void
@@ -25,6 +26,18 @@
   function submit(e: Event) {
     e.preventDefault()
     const action = actions[chosen] ?? actions[0]
+    const file = url.trim()
+    if (isFile(file)) {
+      if (!folder.files.includes(file)) {
+        error = 'Esse ficheiro não está na pasta'
+        return
+      }
+      action.onadd(file, 'video', title.trim() || fileTitle(file))
+      url = ''
+      title = ''
+      error = ''
+      return
+    }
     const p = parseYouTube(url)
     if (!p) {
       error = 'Link do YouTube inválido'
@@ -47,6 +60,22 @@
 
 <form class="add row" onsubmit={submit}>
   <input class="url" type="text" bind:value={url} placeholder="Link do YouTube{allowPlaylist ? ' (vídeo ou playlist)' : ''}" />
+  {#if folder.files.length}
+    <!-- Picking a file fills the box like a pasted link would. -->
+    <select
+      class="file"
+      title="Ficheiros da pasta «{folder.name}»"
+      onchange={(e) => {
+        url = e.currentTarget.value
+        e.currentTarget.value = ''
+      }}
+    >
+      <option value="">Ficheiro…</option>
+      {#each folder.files as file (file)}
+        <option value={file}>{filePath(file)}</option>
+      {/each}
+    </select>
+  {/if}
   <input class="name" type="text" bind:value={title} placeholder="Nome (opcional)" />
   {#if hasBoth}
     <select bind:value={prefer}>
@@ -68,6 +97,9 @@
   }
   .url {
     flex: 1 1 18rem;
+  }
+  .file {
+    width: 7.5rem;
   }
   .name {
     flex: 0 1 12rem;

@@ -2,6 +2,7 @@ import { untrack } from 'svelte'
 import type { Group, Kind, PlayerStatus, Scene, Session, Sfx, Track } from './types'
 import { FADE_MS, GROUPS, uid } from './types'
 import { TrackPlayer, setPrimePriority } from './youtube'
+import { onFolderChange } from './folder.svelte'
 import { sessionFromLink, sessionFromUrl, writeLink, currentLink } from './sync'
 import { publishLink, fetchLatestLink, PUBLISH_ENABLED, READ_ENABLED } from './publish'
 
@@ -347,7 +348,12 @@ void syncNow()
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') void syncNow()
 })
-window.addEventListener('online', () => void syncNow())
+const recoverPlayers = () => players.forEach((player) => player.recover())
+window.addEventListener('online', () => {
+  void syncNow()
+  recoverPlayers()
+})
+onFolderChange(recoverPlayers)
 
 // ---------------------------------------------------------------------------
 // Player registry (plain Map, not reactive on purpose)

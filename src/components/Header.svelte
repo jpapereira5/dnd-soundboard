@@ -1,6 +1,7 @@
 <script lang="ts">
   import { session, runtime, setMaster, setAmbienceMaster, stopAll, exportSession, importSession, boardState, useDriveVersion, keepLocalVersion } from '../lib/state.svelte'
   import { currentLink } from '../lib/sync'
+  import { folder, openFolder } from '../lib/folder.svelte'
 
   let fileInput = $state<HTMLInputElement>()
   const board = $derived(boardState())
@@ -16,6 +17,16 @@
       prompt('Copia o link:', link)
     }
   }
+
+  const folderHint = $derived(
+    {
+      unsupported: '',
+      none: 'Escolher a pasta dos teus ficheiros de som neste computador',
+      locked: `O browser pede autorização para voltar a ler a pasta «${folder.name}»`,
+      gone: `Não encontro a pasta «${folder.name}». Abre a app da Drive e volta a esta página, ou clica para a escolher de novo`,
+      ready: `Pasta «${folder.name}», ${folder.files.length} ficheiros. Clica para escolher outra`,
+    }[folder.status],
+  )
 
   async function onImport(e: Event) {
     const input = e.currentTarget as HTMLInputElement
@@ -52,6 +63,17 @@
 
   <span class="grow"></span>
 
+  {#if folder.status !== 'unsupported'}
+    <!-- Green while the folder can be read, red when it needs a click. -->
+    <button
+      class:ok={folder.status === 'ready'}
+      class:danger={folder.status === 'locked' || folder.status === 'gone'}
+      class:on={folder.status === 'locked' || folder.status === 'gone'}
+      title={folderHint}
+      onclick={() => openFolder().catch((err) => alert(`Não consegui abrir a pasta: ${err.message}`))}
+      >Pasta</button
+    >
+  {/if}
   <button class:primary={runtime.showLink} title="Link que leva esta sessão para outro computador" onclick={() => (runtime.showLink = !runtime.showLink)}>
     Link
   </button>
@@ -114,9 +136,10 @@
       <li>Cada cena tem Música, Batalha, Ambiente e Efeitos. Fade in numa cena toca a primeira faixa de Música e a primeira de Ambiente; o botão de um grupo faz fade in à primeira faixa dele, ou, no Ambiente, a todas. Play numa faixa ou num grupo torna a cena dela a ativa e faz fade out às outras cenas. Disparar um efeito não pára nada: toca por cima do que estiver a soar. Música e Batalha alternam: tocar uma faz fade out à outra. Arrasta a pega ⠿ de uma faixa para a reordenar ou mover para outro grupo; a primeira de cada grupo é a principal. Os efeitos também se reordenam pela pega, e as teclas seguem a ordem.</li>
       <li>O separador <kbd>♪ Todas</kbd> mostra os sons de todas as cenas por tipo: Música, Batalha, Ambiente e Efeitos. São as mesmas faixas das cenas: tocar ou mudar uma ali é fazê-lo na cena dela, e o nome da cena abre-a. <kbd>+ Adicionar</kbd> e a barra de colar funcionam lá também: escolhe-se a cena que recebe o som. Arrastar a pega ⠿ reordena um som ou muda-o de secção, sempre dentro da cena dele; ao passar a efeito perde o ponto de fim e o fade, e as playlists não podem ser efeitos.</li>
       <li>Todos os fades duram 6 segundos. O botão <kbd>Fade</kbd> de cada faixa, ligado por defeito, desliga o fade in dela: entra de imediato. O fade out mantém-se sempre.</li>
-      <li>O botão <kbd>⧉</kbd> de uma faixa ou efeito copia o link do YouTube e deixa-o pronto a colar: no fundo de qualquer cena escolhe onde, Música, Batalha, Ambiente ou Efeitos. A cópia fica com o mesmo volume e definições.</li>
+      <li>O botão <kbd>⧉</kbd> de uma faixa ou efeito copia o link e deixa-o pronto a colar: no fundo de qualquer cena escolhe onde, Música, Batalha, Ambiente ou Efeitos. A cópia fica com o mesmo volume e definições.</li>
       <li>O campo <kbd>fim</kbd> de cada vídeo corta a faixa mais cedo: escreve <kbd>1:30</kbd> e ela volta ao início nesse ponto, com o mesmo fade. Vazio toca até ao fim.</li>
       <li><kbd>Q</kbd>–<kbd>P</kbd>, <kbd>A</kbd>–<kbd>L</kbd>, <kbd>Z</kbd>–<kbd>M</kbd> disparam os efeitos da cena que está no ecrã, pela ordem em que estão.</li>
+      <li>Além do YouTube, uma faixa ou um efeito pode ser um ficheiro teu. O botão <kbd>Pasta</kbd> escolhe a pasta uma vez em cada computador, e os ficheiros aparecem na lista <kbd>Ficheiro…</kbd> ao adicionar. Nada é enviado nem fica público. Uma pasta da Drive serve, com a app da Drive aberta e a pasta marcada como disponível offline. A partir daí a página abre e os ficheiros tocam sem internet. Só no Chrome e no Edge, em computador.</li>
       <li>Remover uma faixa ou um efeito pode desfazer-se durante 8 segundos, no aviso que aparece em baixo.</li>
       <li><kbd>Esc</kbd> ou <kbd>0</kbd> fazem fade out a tudo.</li>
       <li>O browser só deixa tocar som depois de um clique na página. Se uma cena não arrancar, clica em qualquer lado e tenta de novo.</li>

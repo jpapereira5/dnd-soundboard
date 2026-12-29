@@ -2,11 +2,13 @@
   import type { Track } from '../lib/types'
   import { runtime, isPlaying, playTrack, stopTrack, removeTrack, applyTrackSettings, nextInPlaylist, retryPlayer, copyTrack } from '../lib/state.svelte'
   import { formatTime, parseTime } from '../lib/time'
-  import { youtubeUrl, copyText } from '../lib/url'
+  import { mediaUrl, copyText } from '../lib/url'
+  import { isFile } from '../lib/folder.svelte'
 
   let { track, sceneId }: { track: Track; sceneId: string } = $props()
 
   const status = $derived(runtime.status[track.id] ?? 'loading')
+  const source = $derived(track.kind === 'playlist' ? 'Playlist' : isFile(track.ytId) ? 'Ficheiro' : 'Vídeo')
   const nowTitle = $derived(runtime.titles[track.id] ?? '')
   const playing = $derived(isPlaying(track.id))
   /** A start began and the player is still buffering: the Play button reads Loading. */
@@ -26,7 +28,7 @@
             ? 'Em fade out'
             : track.kind === 'playlist'
           ? `Playlist · a tocar: ${nowTitle || '—'}`
-          : 'Vídeo',
+          : source,
   )
 
   /** Commits the end field: keeps what was typed only if it reads as a time. */
@@ -36,11 +38,11 @@
     applyTrackSettings(track)
   }
 
-  /** One copy: the YouTube link goes to the system clipboard, and the track is ready to paste into any scene. */
+  /** One copy: the link goes to the system clipboard, and the track is ready to paste into any scene. */
   let linkCopied = $state(false)
   async function copy() {
     copyTrack(track)
-    linkCopied = await copyText(youtubeUrl(track.ytId, track.kind))
+    linkCopied = await copyText(mediaUrl(track.ytId, track.kind))
     setTimeout(() => (linkCopied = false), 1500)
   }
 
@@ -54,14 +56,14 @@
   }
 </script>
 
-<div class="card track row" class:playing title={hint}>
+<div class="card track row" class:playing class:failed={status === 'error'} title={hint}>
 
   <span class="status-dot {status}"></span>
   <input
     class="title"
     type="text"
     bind:value={track.title}
-    placeholder={nowTitle || (track.kind === 'playlist' ? 'Playlist' : 'Vídeo')}
+    placeholder={nowTitle || source}
   />
   {#if status === 'error'}
     <span class="error">{runtime.errors[track.id]}</span>
@@ -88,7 +90,7 @@
       type="text"
       value={formatTime(track.endAt)}
       placeholder="fim"
-      title="Tocar só até este ponto e voltar ao início, com o mesmo fade. Vazio: até ao fim do vídeo. Exemplo: 1:30"
+      title="Tocar só até este ponto e voltar ao início, com o mesmo fade. Vazio: até ao fim. Exemplo: 1:30"
       onchange={(e) => setEnd(e.currentTarget)}
     />
   {/if}
@@ -96,7 +98,7 @@
   <input class="vol" type="range" min="0" max="100" bind:value={track.volume} oninput={() => applyTrackSettings(track)} />
   <span class="num">{track.volume}</span>
 
-  <button class="icon" title="Copiar: o link do YouTube fica na área de transferência e a faixa pronta a colar noutra cena" onclick={copy}>{linkCopied ? '✓' : '⧉'}</button>
+  <button class="icon" title="Copiar: o link fica na área de transferência e a faixa pronta a colar noutra cena" onclick={copy}>{linkCopied ? '✓' : '⧉'}</button>
   <button class="icon danger" title="Remover track" onclick={() => removeTrack(sceneId, track.id)}>✕</button>
 </div>
 
@@ -120,6 +122,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  /* The message and its retry button take their room from the title. */
+  .failed .title {
+    min-width: 5rem;
+  }
   .title:hover,
   .title:focus {
     border-color: var(--line);
@@ -128,6 +134,9 @@
     color: #ffb3ad;
     font-size: 0.85rem;
     white-space: nowrap;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .play {
     width: 7em;
