@@ -35,4 +35,4 @@ npm run dev
 
 `npm run check` corre o `svelte-check`; `npm run build` gera a pasta `dist`. O workflow `verificar.yml` corre os dois em cada push e pull request, e o `deploy.yml` publica no GitHub Pages a cada push para `main`.
 
-Uma cópia de leitura deste repositório vive na Google Drive do autor (`DND/dnd_soundboard`), atualizada pela skill `copia-drive` do repositório `campaign-cotn` quando o DM a pede; ninguém a edita à mão.
+O código vive só neste repositório: já não há cópia na Google Drive.
