@@ -3,10 +3,15 @@
 // files there would be nothing to play offline.
 
 const CACHE = 'dnd-shell'
+/** Coming back to the window asks again, but not more often than this. */
+const AGAIN_MS = 60_000
+let last = 0
 
 /** Stores the published page and the built files it names, dropping those of older versions. */
 export async function keepPageOffline() {
   if (!import.meta.env.PROD || !navigator.onLine || !('serviceWorker' in navigator)) return
+  if (Date.now() - last < AGAIN_MS) return
+  last = Date.now()
   await navigator.serviceWorker.register(`${import.meta.env.BASE_URL}sw.js`)
   const root = new URL(import.meta.env.BASE_URL, window.location.origin).href
   const page = await fetch(root, { cache: 'no-cache' })

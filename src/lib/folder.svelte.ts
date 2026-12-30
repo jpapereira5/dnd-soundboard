@@ -213,3 +213,11 @@ async function restore() {
 /** Settles once the folder chosen before, if any, was looked at. */
 export const folderKnown = restore().catch(() => {})
 window.addEventListener('focus', () => void scan().catch(() => {}))
+// A board left open for days would keep the offline copy of the day it was
+// opened: a new version is stored as soon as one comes back to the window.
+const refreshPage = () => {
+  if (handle && document.visibilityState === 'visible') keepPageOffline().catch(() => {})
+}
+document.addEventListener('visibilitychange', refreshPage)
+window.addEventListener('focus', refreshPage)
+window.addEventListener('online', refreshPage)
