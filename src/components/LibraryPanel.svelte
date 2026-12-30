@@ -1,13 +1,14 @@
 <script lang="ts">
   import type { Group, Kind, Sfx, Track } from '../lib/types'
   import { LOOSE_ID, LOOSE_NAME } from '../lib/types'
-  import { session, realScenes, runtime, viewScene, listSounds, addToScene, takeFromScene, addSound, addFolder, missingFiles, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
+  import { session, realScenes, runtime, viewScene, listSounds, addToScene, takeFromScene, addSound, addFolder, missingFiles, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack, usedTags, setTag } from '../lib/state.svelte'
   import type { Listed } from '../lib/state.svelte'
   import { gridIndex } from '../lib/dnd'
   import TrackCard from './TrackCard.svelte'
   import SfxCard from './SfxCard.svelte'
   import AddMediaForm from './AddMediaForm.svelte'
   import ScenesMenu from './ScenesMenu.svelte'
+  import TagsMenu from './TagsMenu.svelte'
 
   // Every sound of every scene, sorted by kind instead of by scene. The
   // cards are the same ones the scenes show, bound to the same tracks, so
@@ -21,16 +22,31 @@
   type Section = Group | 'sfx'
   type Row = Listed<Track | Sfx>
 
-  // Giving a scene to a sound changes its place in the list. While its menu
-  // is open the rows stay where they are, or it would run from the pointer.
-  let menu = $state<{ section: Section; key: string; order: string[] } | null>(null)
-  function inOrder<T extends Track | Sfx>(section: Section, rows: Listed<T>[]): Listed<T>[] {
+  // One tag at a time narrows the list. It only hides rows: nothing stops.
+  let picking = $state('')
+  const tags = $derived(usedTags())
+  // The last sound with the tag may have just lost it.
+  const filter = $derived(tags.includes(picking) ? picking : '')
+
+  // Giving a scene to a sound changes its place in the list, and taking a
+  // tag may hide it. While its menu is open the rows stay where they are, or
+  // it would run from the pointer.
+  let menu = $state<{ section: Section; key: string; of: 'scenes' | 'tags'; order: string[] } | null>(null)
+  function inOrder<T extends Track | Sfx>(section: Section, all: Listed<T>[]): Listed<T>[] {
+    const held = menu?.section === section ? menu.order : []
+    const rows = all.filter((r) => !filter || r.shown.sound.tags?.includes(filter) || held.includes(r.key))
     if (menu?.section !== section) return rows
     const place = (row: Listed<T>) => (menu!.order.includes(row.key) ? menu!.order.indexOf(row.key) : Infinity)
     return [...rows].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)))
   }
   const tracksOf = (group: Group) => inOrder(group, listSounds((scene) => scene.tracks.filter((t) => t.group === group)))
   const effects = $derived(inOrder('sfx', listSounds((scene) => scene.sfx)))
+  const opened = (section: Section, row: Row, of: 'scenes' | 'tags') => menu?.section === section && menu.key === row.key && menu.of === of
+  function openMenu(section: Section, row: Row, of: 'scenes' | 'tags', rows: Row[], open: boolean) {
+    // One menu closing as another opens must not take the new one with it.
+    if (open) menu = { section, key: row.key, of, order: rows.map((r) => r.key) }
+    else if (opened(section, row, of)) menu = null
+  }
   const others = <T extends Track | Sfx>(row: Listed<T>) => row.copies.map((c) => c.sound).filter((s) => s !== row.shown.sound)
 
   // Any sound can be dragged by its grip, to another place in its section or
@@ -61,6 +77,7 @@
   }
 
   function onDragStart(e: DragEvent, row: Row, from: Section) {
+    menu = null
     drag = { row, from, playlist: 'kind' in row.shown.sound && row.shown.sound.kind === 'playlist' }
     // Firefox only starts a drag when some data is set.
     e.dataTransfer?.setData('text/plain', row.key)
@@ -132,6 +149,8 @@
     label,
     onadd: (ytId: string, kind: Kind, title: string) => {
       addSound(addId, group, ytId, kind, title)
+      // What was just added must be seen, whatever its tags.
+      picking = ''
       adding = false
     },
   })
@@ -144,6 +163,7 @@
       videoOnly: true,
       onadd: (ytId: string, kind: Kind, title: string) => {
         addSound(addId, 'sfx', ytId, kind, title)
+        picking = ''
         adding = false
       },
     },
@@ -164,9 +184,14 @@
     <ScenesMenu
       name={(row.shown.scene.id === LOOSE_ID ? row.copies[0] : row.shown).scene.name}
       {inside}
-      bind:open={() => menu?.section === from && menu.key === row.key, (open) => (menu = open ? { section: from, key: row.key, order: rows.map((r) => r.key) } : null)}
+      bind:open={() => opened(from, row, 'scenes'), (open) => openMenu(from, row, 'scenes', rows, open)}
       ontoggle={(id, on) => (on ? addToScene(row.shown.sound.id, id) : takeFromScene(row.copies, id))}
       onview={viewScene}
+    />
+    <TagsMenu
+      tags={row.shown.sound.tags ?? []}
+      bind:open={() => opened(from, row, 'tags'), (open) => openMenu(from, row, 'tags', rows, open)}
+      ontoggle={(tag, on) => setTag(row.shown.sound, tag, on)}
     />
   </div>
 {/snippet}
@@ -176,6 +201,14 @@
     <h2>Todas as faixas</h2>
     <span class="muted">Todos os sons, por tipo. Clica no nome da cena para escolher as cenas do som; arrasta a pega ⠿ para reordenar ou mudar de secção.</span>
   </div>
+
+  {#if tags.length}
+    <div class="row filter">
+      {#each tags as tag (tag)}
+        <button class:primary={filter === tag} aria-pressed={filter === tag} onclick={() => (picking = filter === tag ? '' : tag)}>{tag}</button>
+      {/each}
+    </div>
+  {/if}
 
   <div class="sections">
     {#each sections as section (section.id)}
@@ -270,6 +303,10 @@
   h2 {
     margin: 0;
     font-size: 1.2rem;
+  }
+  .filter {
+    margin-bottom: 0.8rem;
+    gap: 0.4rem;
   }
   .sections {
     display: grid;

@@ -32,6 +32,8 @@ let handle: Folder | null = null
 let handles = new Map<string, FileSystemFileHandle>()
 /** From the folder's own list, faixas.md: name of a file (see nameKey) -> YouTube video it came from. */
 let videos = new Map<string, string>()
+/** Also from faixas.md: tags of a sound, by the name of its file and by its video. */
+let tags = new Map<string, string[]>()
 let onChange: () => void = () => {}
 
 /** Told when files may have become available, so players that failed can try again. */
@@ -90,6 +92,11 @@ export function videoOf(file: string): string | undefined {
   return videos.get(nameKey(file))
 }
 
+/** The tags faixas.md gives a sound, if any. */
+export function listedTags(sound: { ytId: string; file?: string }): string[] | undefined {
+  return tags.get(sound.ytId) ?? tags.get(nameKey(sound.file ?? sound.ytId))
+}
+
 /** The file that holds a YouTube video, if faixas.md says so and the file is there. */
 export function fileOf(video: string): string | undefined {
   return folder.files.find((file) => videoOf(file) === video)
@@ -97,21 +104,37 @@ export function fileOf(video: string): string | undefined {
 
 /**
  * faixas.md, at the top of the folder, is a list kept by hand: table rows
- * whose first cell is a file name and that have a YouTube link in them.
+ * whose first cell is a file name and that have a YouTube link in them. A
+ * table with a column called Tags also says how to tag each sound.
  */
-async function readVideos(dir: Folder): Promise<Map<string, string>> {
+async function readList(dir: Folder) {
   const out = new Map<string, string>()
+  const tagged = new Map<string, string[]>()
+  let column = -1
   try {
     const text = await (await (await dir.getFileHandle('faixas.md')).getFile()).text()
     for (const line of text.split('\n')) {
-      const name = nameKey(line.match(/^\s*\|([^|]+)\|/)?.[1] ?? '')
+      const cells = line.trim().startsWith('|') ? line.split('|').map((c) => c.trim()) : []
+      // Outside a table: the next one has its own columns.
+      if (!cells.length) column = -1
+      const header = cells.findIndex((c) => c.toLowerCase() === 'tags')
+      if (header > 0) {
+        column = header
+        continue
+      }
+      const name = nameKey(cells[1] ?? '')
       const video = line.match(/(?:[?&]v=|youtu\.be\/)([\w-]{11})(?![\w-])/)?.[1]
       if (name && video) out.set(name, video)
+      const words = (cells[column] ?? '').split(',').map((t) => t.trim()).filter((t) => /[^-:\s]/.test(t))
+      if (!words.length) continue
+      if (name) tagged.set(name, words)
+      if (video) tagged.set(video, words)
     }
   } catch {
     /* no list: files and videos are just not paired */
   }
-  return out
+  videos = out
+  tags = tagged
 }
 
 async function list(dir: Folder, base: string, out: Map<string, FileSystemFileHandle>) {
@@ -127,7 +150,7 @@ async function list(dir: Folder, base: string, out: Map<string, FileSystemFileHa
 /** Reads the folder again. Runs on open and whenever the window gets the focus back. */
 async function scan() {
   if (!handle) return
-  const state = () => [folder.status, ...folder.files, ...[...videos].flat()].join('|')
+  const state = () => [folder.status, ...folder.files, ...[...videos].flat(), ...[...tags].flat(2)].join('|')
   const before = state()
   if ((await handle.queryPermission({ mode: 'read' })) !== 'granted') {
     folder.status = 'locked'
@@ -136,7 +159,7 @@ async function scan() {
   try {
     const found = new Map<string, FileSystemFileHandle>()
     await list(handle, PREFIX, found)
-    videos = await readVideos(handle)
+    await readList(handle)
     handles = found
     folder.files = [...found.keys()].sort((a, b) => a.localeCompare(b, 'pt', { numeric: true }))
     folder.status = 'ready'

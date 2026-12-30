@@ -2,7 +2,7 @@ import { untrack } from 'svelte'
 import type { Group, Kind, PlayerStatus, Scene, Session, Sfx, Track } from './types'
 import { FADE_MS, GROUPS, LOOSE_ID, LOOSE_NAME, uid } from './types'
 import { TrackPlayer, setPrimePriority } from './youtube'
-import { fileOf, fileTitle, folder, hasFile, isFile, locate, nameKey, onFolderChange, openFolder, sameFile, sectionOf, videoOf } from './folder.svelte'
+import { fileOf, fileTitle, folder, hasFile, isFile, listedTags, locate, nameKey, onFolderChange, openFolder, sameFile, sectionOf, videoOf } from './folder.svelte'
 import { sessionFromLink, sessionFromUrl, writeLink, currentLink } from './sync'
 import { publishLink, fetchLatestLink, PUBLISH_ENABLED, READ_ENABLED } from './publish'
 
@@ -47,6 +47,7 @@ function normalize(data: unknown): Session {
         ...fileField(s.file),
         title: s.title ?? '',
         volume: clamp(s.volume ?? 100),
+        ...tagsField(s.tags),
       }))
   const scenes: Scene[] = rawScenes.map((s) => ({
     id: s.id ?? uid(),
@@ -64,6 +65,7 @@ function normalize(data: unknown): Session {
         group: t.group && GROUP_IDS.has(t.group) ? t.group : 'music',
         ...(Number(t.endAt) > 0 ? { endAt: Number(t.endAt) } : {}),
         ...(t.fade === false ? { fade: false } : {}),
+        ...tagsField(t.tags),
       })),
     sfx: normSfx(s.sfx),
   }))
@@ -80,6 +82,10 @@ function normalize(data: unknown): Session {
     ambienceMaster: clamp(d.ambienceMaster ?? 100),
     savedAt: Number(d.savedAt) || 0,
   }
+}
+
+function tagsField(tags: unknown): { tags?: string[] } {
+  return Array.isArray(tags) ? { tags: tags.filter((t) => typeof t === 'string') } : {}
 }
 
 function fileField(file: unknown): { file?: string } {
@@ -801,10 +807,12 @@ function linkSources() {
     for (const sound of [...scene.tracks, ...scene.sfx]) {
       const { ytId, file } = sourcesOf(sound.ytId, (sound as Partial<Track>).kind, sound.file)
       const title = fileName({ ytId, file }) ?? sound.title
-      if (ytId === sound.ytId && file === sound.file && title === sound.title) continue
+      const tags = sound.tags ?? listedTags({ ytId, file })
+      if (ytId === sound.ytId && file === sound.file && title === sound.title && tags === sound.tags) continue
       sound.ytId = ytId
       sound.file = file
       sound.title = title
+      if (tags) sound.tags = [...tags]
       changed = true
     }
   }
@@ -818,6 +826,32 @@ function sameSound(a: Sources, b: Sources): boolean {
   if (a.ytId === b.ytId) return true
   const [fa, fb] = [a, b].map((s) => s.file ?? (isFile(s.ytId) ? s.ytId : undefined))
   return !!fa && !!fb && sameFile(fa, fb)
+}
+
+/** The tags of a sound about to be added: those of its other copies, else the folder's list's. */
+function tagsFor(sound: Sources): { tags?: string[] } {
+  const twin = session.scenes.flatMap((s) => [...s.tracks, ...s.sfx]).find((s) => s.tags && sameSound(s, sound))
+  const tags = twin?.tags ?? listedTags(sound)
+  return tags ? { tags: [...tags] } : {}
+}
+
+/** Always on offer. They are the kinds of place and moment the Bardify channel sorts its music by. */
+const TAGS = ['Cidades', 'Eventos', 'Lugares', 'Masmorras', 'Planos', 'Taverna', 'Viagem']
+
+/** Tags some sound has, in alphabetical order. */
+export function usedTags(): string[] {
+  const used = new Set(session.scenes.flatMap((s) => [...s.tracks, ...s.sfx].flatMap((x) => x.tags ?? [])))
+  return [...used].sort((a, b) => a.localeCompare(b, 'pt'))
+}
+export function allTags(): string[] {
+  return [...new Set([...TAGS, ...usedTags()])].sort((a, b) => a.localeCompare(b, 'pt'))
+}
+
+/** Tags belong to the sound, so every copy of it gets them, in any scene or section. */
+export function setTag(sound: Track | Sfx, tag: string, on: boolean) {
+  const tags = (sound.tags ?? []).filter((t) => t !== tag)
+  if (on) tags.push(tag)
+  for (const scene of session.scenes) for (const s of [...scene.tracks, ...scene.sfx]) if (s === sound || sameSound(s, sound)) s.tags = [...tags]
 }
 
 let noticeTimer = 0
@@ -963,6 +997,7 @@ export function addTrack(
     ...settings,
   }
   track.title = fileName(track) ?? title
+  Object.assign(track, tagsFor(track))
   scene.tracks.push(track)
   return track
 }
@@ -1220,6 +1255,7 @@ export function addSfx(sceneId: string, ytId: string, title = '', volume = 100, 
   if (!scene) return null
   const sfx: Sfx = { id: uid(), ...sourcesOf(ytId, 'video', file), title, volume }
   sfx.title = fileName(sfx) ?? title
+  Object.assign(sfx, tagsFor(sfx))
   scene.sfx.push(sfx)
   return sfx
 }

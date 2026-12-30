@@ -33,6 +33,8 @@ export interface Track {
   endAt?: number
   /** false: start at once instead of fading in over FADE_MS. Fade out is never skipped. Default true. */
   fade?: boolean
+  /** Words to find the sound by, the same in all its copies. Undefined: never set, so the folder's list may. */
+  tags?: string[]
 }
 
 export interface Sfx {
@@ -43,6 +45,8 @@ export interface Sfx {
   title: string
   /** 0..100 */
   volume: number
+  /** As in Track. */
+  tags?: string[]
 }
 
 export interface Scene {
