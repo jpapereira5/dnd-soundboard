@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Group, Kind, Scene } from '../lib/types'
-  import { session, runtime, viewScene, addTrack, addSfx, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
+  import { LOOSE_ID, LOOSE_NAME } from '../lib/types'
+  import { session, realScenes, runtime, viewScene, moveToScene, addTrack, addSfx, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
   import { gridIndex } from '../lib/dnd'
   import TrackCard from './TrackCard.svelte'
   import SfxCard from './SfxCard.svelte'
@@ -88,20 +89,21 @@
     if (!next || !(e.currentTarget as HTMLElement).contains(next)) drop = null
   }
 
-  // A sound always lives in a scene, so adding or pasting here asks which
-  // one. The choice sticks; until one is made it follows the active scene,
-  // or the first one.
+  // Where a sound added or pasted here goes: no scene, or one of them. The
+  // choice sticks. Until one is made, adding goes to no scene, and pasting,
+  // which is for sharing a sound between scenes, to the active or first one.
+  const scenes = $derived(realScenes())
   let picked = $state('')
-  const targetId = $derived(
-    (session.scenes.find((s) => s.id === picked) ?? session.scenes.find((s) => s.id === runtime.activeSceneId) ?? session.scenes[0])?.id ?? '',
-  )
+  const chosen = $derived(picked === LOOSE_ID || scenes.some((s) => s.id === picked) ? picked : '')
+  const addId = $derived(chosen || LOOSE_ID)
+  const pasteId = $derived(chosen || (scenes.find((s) => s.id === runtime.activeSceneId) ?? scenes[0])?.id || LOOSE_ID)
 
   // Same form as a scene's Adicionar box: paste a link, then pick where it goes.
   let adding = $state(false)
   const adder = (label: string, group: Group) => ({
     label,
     onadd: (ytId: string, kind: Kind, title: string) => {
-      addTrack(targetId, group, ytId, kind, title)
+      addTrack(addId, group, ytId, kind, title)
       adding = false
     },
   })
@@ -113,7 +115,7 @@
       label: '+ Efeito',
       videoOnly: true,
       onadd: (ytId: string, _kind: Kind, title: string) => {
-        addSfx(targetId, ytId, title)
+        addSfx(addId, ytId, title)
         adding = false
       },
     },
@@ -130,14 +132,24 @@
       ondragstart={(e) => onDragStart(e, scene.id, id, from, playlist)}
       ondragend={onDragEnd}>⠿</span
     >
-    <button class="scene-chip" title="Abrir a cena «{scene.name}»" onclick={() => viewScene(scene.id)}>{scene.name}</button>
+    {#if scene.id === LOOSE_ID}
+      <!-- No scene to open: the same spot offers to give it one. -->
+      <select class="scene-chip" title="Som sem cena. Escolhe uma para o passar para lá." value={LOOSE_ID} onchange={(e) => moveToScene(id, e.currentTarget.value)}>
+        <option value={LOOSE_ID}>{LOOSE_NAME}</option>
+        {#each scenes as s (s.id)}
+          <option value={s.id}>{s.name}</option>
+        {/each}
+      </select>
+    {:else}
+      <button class="scene-chip" title="Abrir a cena «{scene.name}»" onclick={() => viewScene(scene.id)}>{scene.name}</button>
+    {/if}
   </div>
 {/snippet}
 
 <section class="library">
   <div class="row head">
     <h2>Todas as faixas</h2>
-    <span class="muted">Os sons de todas as cenas, por tipo. Clica no nome da cena para a abrir; arrasta a pega ⠿ para reordenar ou mudar de secção.</span>
+    <span class="muted">Todos os sons, por tipo. Clica no nome da cena para a abrir; arrasta a pega ⠿ para reordenar ou mudar de secção.</span>
   </div>
 
   <div class="sections">
@@ -184,41 +196,38 @@
       </div>
     </div>
 
-    {#snippet scenePicker()}
-      <select class="scene-pick" title="Cena que recebe o som" value={targetId} onchange={(e) => (picked = e.currentTarget.value)}>
-        {#each session.scenes as scene (scene.id)}
+    {#snippet scenePicker(value: string)}
+      <select class="scene-pick" title="Cena que recebe o som, ou nenhuma" {value} onchange={(e) => (picked = e.currentTarget.value)}>
+        <option value={LOOSE_ID}>{LOOSE_NAME}</option>
+        {#each scenes as scene (scene.id)}
           <option value={scene.id}>{scene.name}</option>
         {/each}
       </select>
     {/snippet}
 
-    {#if session.scenes.length === 0}
-      <span class="muted">Cria primeiro uma cena com "+ Cena" para lhe adicionar sons.</span>
-    {:else}
-      {#if adding}
-        <div class="box add-box">
-          <h3>Adicionar a</h3>
-          {@render scenePicker()}
-          <AddMediaForm allowPlaylist {actions} />
-        </div>
-      {/if}
-      <div class="row">
-        <button class:primary={adding} onclick={() => (adding = !adding)}>{adding ? 'Fechar' : '+ Adicionar'}</button>
-        {#if runtime.clipboard}
-          <span class="paste row">
-            <span class="muted">Colar «{runtime.clipboard.title || runtime.clipboard.ytId}» em</span>
-            {@render scenePicker()}
-            <button onclick={() => pasteAsTrack(targetId, 'music')}>Música</button>
-            <button onclick={() => pasteAsTrack(targetId, 'battle')}>Batalha</button>
-            <button onclick={() => pasteAsTrack(targetId, 'ambience')}>Ambiente</button>
-            {#if runtime.clipboard.kind === 'video'}
-              <button onclick={() => pasteAsSfx(targetId)}>Efeitos</button>
-            {/if}
-            <button class="icon" title="Esquecer o que foi copiado" onclick={clearClipboard}>✕</button>
-          </span>
-        {/if}
+    {#if adding}
+      <div class="box add-box">
+        <h3>Adicionar a</h3>
+        {@render scenePicker(addId)}
+        <AddMediaForm allowPlaylist {actions} />
       </div>
     {/if}
+    <div class="row">
+      <button class:primary={adding} onclick={() => (adding = !adding)}>{adding ? 'Fechar' : '+ Adicionar'}</button>
+      {#if runtime.clipboard}
+        <span class="paste row">
+          <span class="muted">Colar «{runtime.clipboard.title || runtime.clipboard.ytId}» em</span>
+          {@render scenePicker(pasteId)}
+          <button onclick={() => pasteAsTrack(pasteId, 'music')}>Música</button>
+          <button onclick={() => pasteAsTrack(pasteId, 'battle')}>Batalha</button>
+          <button onclick={() => pasteAsTrack(pasteId, 'ambience')}>Ambiente</button>
+          {#if runtime.clipboard.kind === 'video'}
+            <button onclick={() => pasteAsSfx(pasteId)}>Efeitos</button>
+          {/if}
+          <button class="icon" title="Esquecer o que foi copiado" onclick={clearClipboard}>✕</button>
+        </span>
+      {/if}
+    </div>
   </div>
 </section>
 

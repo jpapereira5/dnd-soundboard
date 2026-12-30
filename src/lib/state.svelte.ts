@@ -1,6 +1,6 @@
 import { untrack } from 'svelte'
 import type { Group, Kind, PlayerStatus, Scene, Session, Sfx, Track } from './types'
-import { FADE_MS, GROUPS, uid } from './types'
+import { FADE_MS, GROUPS, LOOSE_ID, LOOSE_NAME, uid } from './types'
 import { TrackPlayer, setPrimePriority } from './youtube'
 import { onFolderChange } from './folder.svelte'
 import { sessionFromLink, sessionFromUrl, writeLink, currentLink } from './sync'
@@ -70,9 +70,10 @@ function normalize(data: unknown): Session {
     if (!scenes.length) scenes.push({ id: uid(), name: 'Cena', tracks: [], sfx: [] })
     scenes[0].sfx.push(...legacySfx)
   }
+  const loose = scenes.filter((s) => s.id === LOOSE_ID).map((s) => ({ ...s, name: LOOSE_NAME }))
   return {
     version: 2,
-    scenes,
+    scenes: [...scenes.filter((s) => s.id !== LOOSE_ID), ...loose],
     master: clamp(d.master ?? 80),
     ambienceMaster: clamp(d.ambienceMaster ?? 100),
     savedAt: Number(d.savedAt) || 0,
@@ -99,6 +100,19 @@ export function sliderToGain(v: number): number {
 
 export const session = $state<Session>(load())
 
+/** The scenes the user made, in tab order: all but the holder of loose sounds, which comes last. */
+export function realScenes(): Scene[] {
+  return session.scenes.filter((s) => s.id !== LOOSE_ID)
+}
+
+/** A scene by id. The holder of loose sounds is created the first time it is asked for. */
+function sceneFor(sceneId: string): Scene | undefined {
+  if (sceneId === LOOSE_ID && !session.scenes.some((s) => s.id === LOOSE_ID)) {
+    session.scenes.push({ id: LOOSE_ID, name: LOOSE_NAME, tracks: [], sfx: [] })
+  }
+  return session.scenes.find((s) => s.id === sceneId)
+}
+
 /** Value of runtime.viewSceneId while the library of every scene's sounds is on screen. */
 export const ALL_VIEW = '*'
 
@@ -114,7 +128,7 @@ export interface Removed {
 
 export const runtime = $state({
   /** Scene shown in the UI, or ALL_VIEW for the library of every scene's sounds. */
-  viewSceneId: (session.scenes[0]?.id ?? null) as string | null,
+  viewSceneId: (realScenes()[0]?.id ?? null) as string | null,
   /** Scene that was last activated (crossfaded in). */
   activeSceneId: null as string | null,
   /** true while the active scene plays its battle tracks instead of its music. */
@@ -542,20 +556,25 @@ export function stopAll(immediate = false) {
  * active one, so every track sounding in any other scene fades out. Within
  * the scene, music and battle never overlap: every other music or battle
  * track fades out, and the group played sets the scene's mode.
+ * A loose track has no scene to switch to, so it joins whatever is playing
+ * under those same rules, and stays until another scene starts.
  */
 export function playTrack(track: Track) {
   const player = players.get(track.id)
   if (!player || (player.active && !player.stopping)) return
-  const scene = session.scenes.find((s) => s.tracks.includes(track))
+  const scene = sceneOfId(track.id)
+  const loose = scene?.id === LOOSE_ID
+  const sameScene = loose || runtime.activeSceneId === scene?.id
   if (scene) {
-    runtime.activeSceneId = scene.id
+    if (!loose) runtime.activeSceneId = scene.id
     if (track.group !== 'ambience') runtime.battle = track.group === 'battle'
   }
   for (const [id, other] of players) {
     const t = findTrack(id)
     if (!t || t === track) continue
-    // Other scenes empty out entirely; this one keeps its ambience.
-    if (scene?.tracks.includes(t) && (t.group === 'ambience' || track.group === 'ambience')) continue
+    // Other scenes empty out entirely; this one, loose tracks included, keeps its ambience.
+    const together = loose || scene?.tracks.includes(t) || (sameScene && sceneOfId(id)?.id === LOOSE_ID)
+    if (together && (t.group === 'ambience' || track.group === 'ambience')) continue
     pendingPlays.delete(id)
     if (other.active) other.stop(fadeOutFor(id))
   }
@@ -696,10 +715,11 @@ export function playSfx(sfx: Sfx) {
 
 export function addScene(name = 'Nova cena'): Scene {
   const scene: Scene = { id: uid(), name, tracks: [], sfx: [] }
-  session.scenes.push(scene)
+  const index = realScenes().length
+  session.scenes.splice(index, 0, scene)
   viewScene(scene.id)
-  // Return the reactive proxy, not the plain object we pushed.
-  return session.scenes[session.scenes.length - 1]
+  // Return the reactive proxy, not the plain object we inserted.
+  return session.scenes[index]
 }
 
 export function removeScene(sceneId: string) {
@@ -710,14 +730,14 @@ export function removeScene(sceneId: string) {
   runtime.removed = runtime.removed.filter((r) => r.sceneId !== sceneId)
   session.scenes.splice(index, 1)
   if (runtime.activeSceneId === sceneId) runtime.activeSceneId = null
-  if (runtime.viewSceneId === sceneId) runtime.viewSceneId = session.scenes[Math.max(0, index - 1)]?.id ?? null
+  if (runtime.viewSceneId === sceneId) runtime.viewSceneId = realScenes()[Math.max(0, index - 1)]?.id ?? null
 }
 
 /** Moves a scene so it ends up at `target` in the list (clamped). Used by tab drag and drop. */
 export function moveSceneTo(sceneId: string, target: number) {
   const index = session.scenes.findIndex((s) => s.id === sceneId)
   if (index < 0) return
-  target = Math.max(0, Math.min(session.scenes.length - 1, target))
+  target = Math.max(0, Math.min(realScenes().length - 1, target))
   if (target === index) return
   const [scene] = session.scenes.splice(index, 1)
   session.scenes.splice(target, 0, scene)
@@ -731,7 +751,7 @@ export function addTrack(
   title = '',
   extra: Partial<Pick<Track, 'volume' | 'shuffle' | 'endAt' | 'fade'>> = {},
 ): Track | null {
-  const scene = session.scenes.find((s) => s.id === sceneId)
+  const scene = sceneFor(sceneId)
   if (!scene) return null
   const track: Track = {
     id: uid(),
@@ -850,6 +870,23 @@ export function sfxToTrack(sceneId: string, sfxId: string, group: Group, target:
   if (scene) scene.sfx = scene.sfx.filter((s) => s.id !== sfxId)
 }
 
+/** Moves a track or effect to the end of another scene. Its player is untouched, so it keeps sounding. */
+export function moveToScene(id: string, sceneId: string) {
+  const from = sceneOfId(id)
+  const to = sceneFor(sceneId)
+  if (!from || !to || from === to) return
+  const track = from.tracks.find((t) => t.id === id)
+  const sfx = from.sfx.find((s) => s.id === id)
+  if (track) {
+    from.tracks = from.tracks.filter((t) => t.id !== id)
+    to.tracks.push(track)
+  }
+  if (sfx) {
+    from.sfx = from.sfx.filter((s) => s.id !== id)
+    to.sfx.push(sfx)
+  }
+}
+
 /** How long a removal can be undone. Longer than a fade, so the sound leaves before its player does. */
 const UNDO_MS = 8000
 
@@ -887,13 +924,13 @@ export function undoRemove(id: string) {
   }
   forgetRemoved(id)
   const back = scene?.tracks.find((t) => t.id === id)
-  if (!entry?.wasPlaying || !scene || !back || runtime.activeSceneId !== scene.id) return
-  const replaced = back.group !== 'ambience' && scene.tracks.some((t) => t.group !== 'ambience' && runtime.live[t.id])
+  if (!entry?.wasPlaying || !scene || !back || (scene.id !== LOOSE_ID && runtime.activeSceneId !== scene.id)) return
+  const replaced = back.group !== 'ambience' && session.scenes.some((s) => s.tracks.some((t) => t.group !== 'ambience' && runtime.live[t.id]))
   if (!replaced) playTrack(back)
 }
 
 export function addSfx(sceneId: string, ytId: string, title = '', volume = 100): Sfx | null {
-  const scene = session.scenes.find((s) => s.id === sceneId)
+  const scene = sceneFor(sceneId)
   if (!scene) return null
   const sfx: Sfx = { id: uid(), ytId, title, volume }
   scene.sfx.push(sfx)
@@ -944,7 +981,7 @@ function applySession(data: Session) {
     runtime.battle = false
   }
   if (runtime.viewSceneId !== ALL_VIEW && !session.scenes.some((s) => s.id === runtime.viewSceneId)) {
-    runtime.viewSceneId = session.scenes[0]?.id ?? null
+    runtime.viewSceneId = realScenes()[0]?.id ?? null
   }
 }
 
@@ -975,7 +1012,7 @@ function loadFromLink() {
       session.master = data.master
       session.ambienceMaster = data.ambienceMaster
       session.savedAt = data.savedAt
-      runtime.viewSceneId = session.scenes[0]?.id ?? null
+      runtime.viewSceneId = realScenes()[0]?.id ?? null
     } finally {
       applyingRemote = false
     }

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, runtime, activateScene, stopAll, playSfx, primeAll, ALL_VIEW } from './lib/state.svelte'
+  import { realScenes, runtime, activateScene, stopAll, playSfx, primeAll, ALL_VIEW } from './lib/state.svelte'
   import { SCENE_KEYS, SFX_KEYS, isTypingTarget } from './lib/hotkeys'
   import Header from './components/Header.svelte'
   import SceneTabs from './components/SceneTabs.svelte'
@@ -20,14 +20,15 @@
       return
     }
     const sceneIndex = SCENE_KEYS.indexOf(key)
-    if (sceneIndex >= 0 && session.scenes[sceneIndex]) {
-      activateScene(session.scenes[sceneIndex].id)
+    const scene = realScenes()[sceneIndex]
+    if (scene) {
+      activateScene(scene.id)
       e.preventDefault()
       return
     }
     // Effect keys follow the scene on screen, where their labels are.
     const sfxIndex = SFX_KEYS.indexOf(key)
-    const viewed = session.scenes.find((s) => s.id === runtime.viewSceneId)
+    const viewed = realScenes().find((s) => s.id === runtime.viewSceneId)
     if (sfxIndex >= 0 && viewed?.sfx[sfxIndex]) {
       playSfx(viewed.sfx[sfxIndex])
       e.preventDefault()
@@ -43,7 +44,7 @@
 <Players />
 
 <main>
-  {#each session.scenes as scene (scene.id)}
+  {#each realScenes() as scene (scene.id)}
     <!-- Every scene stays mounted so switching the view never recreates its cards. -->
     <div hidden={runtime.viewSceneId !== scene.id}>
       <ScenePanel {scene} />
@@ -51,7 +52,7 @@
   {/each}
   {#if runtime.viewSceneId === ALL_VIEW}
     <LibraryPanel />
-  {:else if session.scenes.length === 0}
+  {:else if realScenes().length === 0}
     <p class="empty muted">Sem cenas. Cria uma com o botão "+ Cena".</p>
   {/if}
 </main>

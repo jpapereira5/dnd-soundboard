@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { session, runtime, viewScene, activateScene, addScene, moveSceneTo, ALL_VIEW } from '../lib/state.svelte'
+  import { realScenes, runtime, viewScene, activateScene, addScene, moveSceneTo, ALL_VIEW } from '../lib/state.svelte'
   import { SCENE_KEYS } from '../lib/hotkeys'
 
   // Tabs reorder by drag and drop. `dragId` is the tab being dragged;
@@ -7,6 +7,7 @@
   // (or after the last one when it equals scenes.length).
   let dragId = $state<string | null>(null)
   let dropIndex = $state<number | null>(null)
+  const scenes = $derived(realScenes())
 
   function onDragStart(e: DragEvent, id: string) {
     dragId = id
@@ -27,7 +28,7 @@
   function onDrop(e: DragEvent) {
     e.preventDefault()
     if (dragId !== null && dropIndex !== null) {
-      const from = session.scenes.findIndex((s) => s.id === dragId)
+      const from = scenes.findIndex((s) => s.id === dragId)
       // Removing the dragged tab shifts everything after it one slot left.
       const target = dropIndex > from ? dropIndex - 1 : dropIndex
       moveSceneTo(dragId, target)
@@ -49,14 +50,14 @@
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <nav class="tabs" ondragleave={onDragLeave} ondrop={onDrop}>
-  {#each session.scenes as scene, i (scene.id)}
+  {#each scenes as scene, i (scene.id)}
     <button
       class="tab"
       class:viewing={runtime.viewSceneId === scene.id}
       class:active={runtime.activeSceneId === scene.id}
       class:dragging={dragId === scene.id}
       class:drop-before={dropIndex === i}
-      class:drop-after={dropIndex === i + 1 && i === session.scenes.length - 1}
+      class:drop-after={dropIndex === i + 1 && i === scenes.length - 1}
       title="Clique: ver. Duplo clique ou tecla: ativar. Arrastar: reordenar."
       draggable="true"
       onclick={() => viewScene(scene.id)}

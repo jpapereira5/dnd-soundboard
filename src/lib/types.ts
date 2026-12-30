@@ -49,6 +49,15 @@ export interface Scene {
   sfx: Sfx[]
 }
 
+/**
+ * Id of the holder for sounds that belong to no scene. It is stored as a
+ * scene, always the last one, so everything that walks the scenes finds
+ * those sounds; it is never shown or started as one. Being a plain scene
+ * also means a page still running an older version keeps them.
+ */
+export const LOOSE_ID = 'loose'
+export const LOOSE_NAME = 'Sem cena'
+
 /** Fade in/out time used everywhere: scenes, tracks and the loop crossfade. */
 export const FADE_MS = 6000
 

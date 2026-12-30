@@ -1,16 +1,19 @@
 <script lang="ts">
-  import { runtime, session, undoRemove, forgetRemoved } from '../lib/state.svelte'
+  import { runtime, realScenes, undoRemove, forgetRemoved } from '../lib/state.svelte'
 
   // One line per sound just removed, each with its own Desfazer. They leave
   // by themselves after a few seconds (see keepForUndo).
-  const sceneName = (id: string) => session.scenes.find((s) => s.id === id)?.name ?? ''
+  const from = (id: string) => {
+    const scene = realScenes().find((s) => s.id === id)
+    return scene ? `saiu de ${scene.name}` : 'removido'
+  }
 </script>
 
 <div class="toasts" role="status">
   {#each runtime.removed as r (r.track?.id ?? r.sfx?.id)}
     {@const item = (r.track ?? r.sfx)!}
     <div class="toast">
-      <span class="text">«{item.title || 'Sem nome'}» saiu de {sceneName(r.sceneId)}</span>
+      <span class="text">«{item.title || 'Sem nome'}» {from(r.sceneId)}</span>
       <button class="primary" onclick={() => undoRemove(item.id)}>Desfazer</button>
       <button class="icon" title="Fechar" onclick={() => forgetRemoved(item.id)}>✕</button>
     </div>
