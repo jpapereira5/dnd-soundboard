@@ -54,7 +54,7 @@ export function fileTitle(ytId: string): string {
 }
 
 /** A name as it can be compared: no folder, extension or characters Windows refuses in file names. */
-function nameKey(name: string): string {
+export function nameKey(name: string): string {
   const base = name.normalize('NFC').replace(AUDIO, '')
   return base.slice(base.lastIndexOf('/') + 1).replace(/[\\:*?"<>|`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
 }
@@ -146,16 +146,17 @@ async function scan() {
   if (folder.status === 'ready' && before !== state()) onChange()
 }
 
-/** The header button: allow the known folder again, or choose one. Needs a click. */
-export async function openFolder() {
+/** The header button: allow the known folder again, or choose one. Needs a click. Says which it did, if any. */
+export async function openFolder(): Promise<'allowed' | 'chosen' | null> {
   if (folder.status === 'locked' && handle) {
     await handle.requestPermission({ mode: 'read' })
-    return scan()
+    await scan()
+    return 'allowed'
   }
   try {
     handle = await picker!({ id: 'sons', mode: 'read' })
   } catch (e) {
-    if ((e as Error).name === 'AbortError') return
+    if ((e as Error).name === 'AbortError') return null
     throw e
   }
   folder.name = handle.name
@@ -164,6 +165,7 @@ export async function openFolder() {
   void navigator.storage?.persist?.()
   await scan()
   keepPageOffline().catch(() => {})
+  return 'chosen'
 }
 
 /** Why a file cannot be read; the values are error codes (see ERROR_MESSAGES in youtube.ts). */

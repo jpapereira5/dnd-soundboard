@@ -217,7 +217,7 @@
     <div class="row">
       <button class:primary={adding} onclick={() => (adding = !adding)}>{adding ? 'Fechar' : '+ Adicionar'}</button>
       {#if missing}
-        <button title="Adicionar, sem cena, os sons da pasta que ainda não estão aqui. Cada um vai para a secção da sua subpasta." onclick={addFolder}>+ Pasta ({missing})</button>
+        <button title="Adicionar, sem cena, os sons da pasta que ainda não estão aqui. Cada um vai para a secção da sua subpasta." onclick={() => addFolder()}>+ Pasta ({missing})</button>
       {/if}
       {#if runtime.clipboard}
         <span class="paste row">

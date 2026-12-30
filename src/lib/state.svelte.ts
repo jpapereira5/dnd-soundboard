@@ -2,7 +2,7 @@ import { untrack } from 'svelte'
 import type { Group, Kind, PlayerStatus, Scene, Session, Sfx, Track } from './types'
 import { FADE_MS, GROUPS, LOOSE_ID, LOOSE_NAME, uid } from './types'
 import { TrackPlayer, setPrimePriority } from './youtube'
-import { fileOf, fileTitle, folder, hasFile, isFile, locate, onFolderChange, sameFile, sectionOf, videoOf } from './folder.svelte'
+import { fileOf, fileTitle, folder, hasFile, isFile, locate, nameKey, onFolderChange, openFolder, sameFile, sectionOf, videoOf } from './folder.svelte'
 import { sessionFromLink, sessionFromUrl, writeLink, currentLink } from './sync'
 import { publishLink, fetchLatestLink, PUBLISH_ENABLED, READ_ENABLED } from './publish'
 
@@ -864,15 +864,44 @@ export function missingFiles(): string[] {
   })
 }
 
-/** Adds every missing file without a scene, each in the section of its subfolder. */
-export function addFolder() {
-  const files = missingFiles()
+/** Adds missing files without a scene, each in the section of its subfolder. */
+export function addFolder(files = missingFiles()) {
   for (const file of files) {
     const section = sectionOf(file)
     if (section === 'sfx') addSfx(LOOSE_ID, file, fileTitle(file))
     else addTrack(LOOSE_ID, section, file, 'video', fileTitle(file))
   }
-  notify(files.length === 1 ? '1 som adicionado' : `${files.length} sons adicionados`)
+  notify(`${files.length === 1 ? '1 som adicionado' : `${files.length} sons adicionados`} em ♪ Todas`)
+}
+
+/** Names of the files this computer has already brought in, so one removed from the board stays out. */
+const SEEN_KEY = 'dnd-soundboard-pasta'
+/** More than this is hardly a sound folder: left for the button in Todas. */
+const IMPORT_MAX = 200
+
+/**
+ * The header's Pasta button. Choosing a folder brings in all its sounds. The
+ * browser also asks for a click to read the same folder again on a later
+ * visit; that one brings in only files not seen before.
+ */
+export async function openSounds() {
+  const how = await openFolder()
+  if (!how || folder.status !== 'ready') return
+  // That click is often the first thing done on the page. Adding before the
+  // newest version arrives from the Drive would look like a conflict.
+  for (let i = 0; syncing && i < 100; i++) await new Promise((r) => setTimeout(r, 100))
+  if (runtime.conflict) return
+  let seen: string[] = []
+  try {
+    seen = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]')
+  } catch {
+    /* unreadable: as if nothing was seen */
+  }
+  const known = new Set(seen)
+  const files = missingFiles().filter((file) => how === 'chosen' || !known.has(nameKey(file)))
+  if (files.length > IMPORT_MAX) return notify(`A pasta tem ${files.length} sons. Para os juntar todos, usa + Pasta em ♪ Todas`)
+  if (files.length) addFolder(files)
+  localStorage.setItem(SEEN_KEY, JSON.stringify([...new Set([...seen, ...folder.files.map(nameKey)])]))
 }
 
 /**
