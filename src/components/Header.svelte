@@ -1,11 +1,15 @@
 <script lang="ts">
-  import { session, runtime, setMaster, setAmbienceMaster, stopAll, exportSession, importSession, boardState, openSounds, useDriveVersion, keepLocalVersion } from '../lib/state.svelte'
+  import { session, runtime, setMaster, setAmbienceMaster, stopAll, exportSession, importSession, boardState, openSounds, useDriveVersion, keepLocalVersion, viewScene, ALL_VIEW } from '../lib/state.svelte'
   import { currentLink } from '../lib/sync'
   import { folder } from '../lib/folder.svelte'
 
   let fileInput = $state<HTMLInputElement>()
   const board = $derived(boardState())
   let copied = $state(false)
+
+  // The bar stays on top and may take more than one line: what sticks below it needs its height.
+  let height = $state(0)
+  $effect(() => document.documentElement.style.setProperty('--header', `${height}px`))
 
   async function copyLink() {
     const link = currentLink()
@@ -41,8 +45,19 @@
   }
 </script>
 
-<header class="row">
+<header class="row" bind:offsetHeight={height}>
   <h1>🎲 Soundboard</h1>
+
+  <!-- Here and not among the scenes: it is not one, and here it never moves nor scrolls away. -->
+  <button
+    class="all"
+    class:primary={runtime.viewSceneId === ALL_VIEW}
+    title="Ver os sons de todas as cenas, por tipo, e filtrar por tag"
+    onclick={() => {
+      viewScene(ALL_VIEW)
+      window.scrollTo(0, 0)
+    }}>♪ Todas</button
+  >
 
   <label class="master">
     <span class="muted">Master</span>
@@ -134,12 +149,12 @@
     <ul>
       <li><kbd>1</kbd>–<kbd>9</kbd> fazem fade in à cena e fade out ao que estava a tocar. Clique numa cena só a mostra, duplo clique faz fade in.</li>
       <li>Cada cena tem Música, Combate, Ambiente e Efeitos. Fade in numa cena toca a primeira faixa de Música e a primeira de Ambiente; o botão de um grupo faz fade in à primeira faixa dele, ou, no Ambiente, a todas. Play numa faixa ou num grupo torna a cena dela a ativa e faz fade out às outras cenas. Disparar um efeito não pára nada: toca por cima do que estiver a soar. Música e Combate alternam: tocar uma faz fade out à outra. Arrasta a pega ⠿ de uma faixa para a reordenar ou mover para outro grupo; a primeira de cada grupo é a principal. Os efeitos também se reordenam pela pega, e as teclas seguem a ordem.</li>
-      <li>O separador <kbd>♪ Todas</kbd> mostra os sons de todas as cenas por tipo: Música, Combate, Ambiente e Efeitos. Um som que esteja em várias cenas aparece uma só vez: o botão ao lado diz a cena e quantas mais há, por exemplo <kbd>Urzin +5</kbd>. Clica nele para marcar as cenas do som; <kbd>↗</kbd> abre a cena. Mudar ali o volume, o fim, o fade ou o nome vale para todas as cenas do som; dentro de uma cena, só para ela. O Play usa a cena ativa, se o som for dela, e senão a primeira. <kbd>+ Adicionar</kbd> e a barra de colar funcionam lá também: escolhe-se a cena que recebe o som, ou <kbd>Sem cena</kbd>. Um som sem cena só aparece ali e toca junto com a cena ativa: a música troca com a música ou combate, o ambiente toca por cima. Começar uma cena faz-lhe fade out. Para o pôr em cenas, marca-as onde diz <kbd>Sem cena</kbd>. <kbd>+ Pasta</kbd> junta de uma vez os sons da pasta que faltarem ali. Arrastar a pega ⠿ reordena um som ou muda-o de secção, sempre dentro da cena dele; ao passar a efeito perde o ponto de fim e o fade, e as playlists não podem ser efeitos.</li>
+      <li>O botão <kbd>♪ Todas</kbd>, na barra de cima, mostra os sons de todas as cenas por tipo: Música, Combate, Ambiente e Efeitos. Um som que esteja em várias cenas aparece uma só vez: o botão ao lado diz a cena e quantas mais há, por exemplo <kbd>Urzin +5</kbd>. Clica nele para marcar as cenas do som; <kbd>↗</kbd> abre a cena. Mudar ali o volume, o fim, o fade ou o nome vale para todas as cenas do som; dentro de uma cena, só para ela. O Play usa a cena ativa, se o som for dela, e senão a primeira. <kbd>+ Adicionar</kbd> e a barra de colar funcionam lá também: escolhe-se a cena que recebe o som, ou <kbd>Sem cena</kbd>. Um som sem cena só aparece ali e toca junto com a cena ativa: a música troca com a música ou combate, o ambiente toca por cima. Começar uma cena faz-lhe fade out. Para o pôr em cenas, marca-as onde diz <kbd>Sem cena</kbd>. <kbd>+ Pasta</kbd> junta de uma vez os sons da pasta que faltarem ali. Arrastar a pega ⠿ reordena um som ou muda-o de secção, sempre dentro da cena dele; ao passar a efeito perde o ponto de fim e o fade, e as playlists não podem ser efeitos.</li>
       <li>Todos os fades duram 6 segundos. O botão <kbd>Fade</kbd> de cada faixa, ligado por defeito, desliga o fade in dela: entra de imediato. O fade out mantém-se sempre.</li>
       <li>O botão <kbd>⧉</kbd> de uma faixa ou efeito copia o link e deixa-o pronto a colar: no fundo de qualquer cena escolhe onde, Música, Combate, Ambiente ou Efeitos. A cópia fica com o mesmo volume e definições.</li>
       <li>O campo <kbd>fim</kbd> de cada vídeo corta a faixa mais cedo: escreve <kbd>1:30</kbd> e ela volta ao início nesse ponto, com o mesmo fade. Vazio toca até ao fim.</li>
       <li><kbd>Q</kbd>–<kbd>P</kbd>, <kbd>A</kbd>–<kbd>L</kbd>, <kbd>Z</kbd>–<kbd>M</kbd> disparam os efeitos da cena que está no ecrã, pela ordem em que estão.</li>
-      <li>Para encontrar um som depressa em <kbd>♪ Todas</kbd>, usa as tags: os botões em cima mostram só os sons com essa tag, e outro clique mostra tudo outra vez. Não para nada do que esteja a tocar. O <kbd>#</kbd> ao lado de cada som escolhe as tags dele e cria novas. Valem para o som em todas as cenas.</li>
+      <li>Para encontrar um som depressa em <kbd>♪ Todas</kbd>, usa as tags: os botões por cima da lista mostram só os sons com essa tag, e outro clique mostra tudo outra vez. O número diz quantos sons a têm; a cinzento, ainda nenhum. Não para nada do que esteja a tocar. O <kbd>#</kbd> ao lado de cada som escolhe as tags dele e cria novas. Valem para o som em todas as cenas.</li>
       <li>Além do YouTube, uma faixa ou um efeito pode ser um ficheiro teu. O botão <kbd>Pasta</kbd> escolhe a pasta uma vez em cada computador e junta logo todos os sons dela em <kbd>♪ Todas</kbd>, sem cena, cada um na secção da sua subpasta. Quando o browser voltar a pedir o clique, só entram os ficheiros novos: um som que removeste não volta. Os ficheiros aparecem também na lista <kbd>Ficheiro…</kbd> ao adicionar. Nada é enviado nem fica público. Uma pasta da Drive serve, com a app da Drive aberta e a pasta marcada como disponível offline. A partir daí a página abre e os ficheiros tocam sem internet. Só no Chrome e no Edge, em computador.</li>
       <li>O mesmo som pode estar no PC e no YouTube: a página usa o ficheiro do PC e, se ele faltar, passa para o YouTube, com o mesmo volume e definições. Sabe que são o mesmo pela lista <kbd>faixas.md</kbd> da tua pasta. Ao adicionar, não repete um som que já lá esteja e diz-te onde está. Um som que não esteja em lado nenhum fica no seu lugar, a vermelho, e volta sozinho quando o ficheiro voltar. O botão <kbd>⇄</kbd> dele troca-o por outro ficheiro ou link, com as mesmas definições.</li>
       <li>Um som com ficheiro na pasta tem o nome do ficheiro. Para o mudar, muda o nome do ficheiro.</li>

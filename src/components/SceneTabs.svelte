@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { realScenes, runtime, viewScene, activateScene, addScene, moveSceneTo, ALL_VIEW } from '../lib/state.svelte'
+  import { realScenes, runtime, viewScene, activateScene, addScene, moveSceneTo } from '../lib/state.svelte'
   import { SCENE_KEYS } from '../lib/hotkeys'
 
   // Tabs reorder by drag and drop. `dragId` is the tab being dragged;
@@ -72,13 +72,6 @@
     </button>
   {/each}
   <button class="tab new" onclick={() => addScene()}>+ Cena</button>
-  <!-- Not a scene: the library of every scene's sounds, sorted by kind. -->
-  <button
-    class="tab all"
-    class:viewing={runtime.viewSceneId === ALL_VIEW}
-    title="Ver os sons de todas as cenas, por tipo: Música, Combate, Ambiente e Efeitos"
-    onclick={() => viewScene(ALL_VIEW)}>♪ Todas</button
-  >
 </nav>
 
 <style>
@@ -130,9 +123,5 @@
   }
   .new {
     color: var(--muted);
-  }
-  /* Apart from the scenes, at the far end of the strip. */
-  .all {
-    margin-left: auto;
   }
 </style>

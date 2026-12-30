@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import type { Group, Kind, Sfx, Track } from '../lib/types'
   import { LOOSE_ID, LOOSE_NAME } from '../lib/types'
-  import { session, realScenes, runtime, viewScene, listSounds, addToScene, takeFromScene, addSound, addFolder, missingFiles, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack, usedTags, setTag } from '../lib/state.svelte'
+  import { session, realScenes, runtime, viewScene, listSounds, addToScene, takeFromScene, addSound, addFolder, missingFiles, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack, allTags, setTag } from '../lib/state.svelte'
   import type { Listed } from '../lib/state.svelte'
   import { gridIndex } from '../lib/dnd'
   import TrackCard from './TrackCard.svelte'
@@ -24,9 +25,24 @@
 
   // One tag at a time narrows the list. It only hides rows: nothing stops.
   let picking = $state('')
-  const tags = $derived(usedTags())
+  // Every tag is on show, with how many sounds have it: a tag no sound has
+  // yet is grey, but it can be seen that it exists.
+  const tags = $derived.by(() => {
+    const listed = listSounds((scene) => [...scene.tracks, ...scene.sfx])
+    return allTags().map((name) => ({ name, count: listed.filter((r) => r.shown.sound.tags?.includes(name)).length }))
+  })
   // The last sound with the tag may have just lost it.
-  const filter = $derived(tags.includes(picking) ? picking : '')
+  const filter = $derived(tags.some((t) => t.name === picking && t.count) ? picking : '')
+
+  let sectionsBox = $state<HTMLElement>()
+  let filterBar = $state<HTMLElement>()
+  /** The bar follows the page down, so a tag picked there has to bring its sounds up into view. */
+  async function pick(name: string) {
+    picking = filter === name ? '' : name
+    await tick()
+    const hidden = filterBar!.getBoundingClientRect().bottom - sectionsBox!.getBoundingClientRect().top
+    if (hidden > 0) window.scrollBy(0, -hidden)
+  }
 
   // Giving a scene to a sound changes its place in the list, and taking a
   // tag may hide it. While its menu is open the rows stay where they are, or
@@ -202,15 +218,20 @@
     <span class="muted">Todos os sons, por tipo. Clica no nome da cena para escolher as cenas do som; arrasta a pega ⠿ para reordenar ou mudar de secção.</span>
   </div>
 
-  {#if tags.length}
-    <div class="row filter">
-      {#each tags as tag (tag)}
-        <button class:primary={filter === tag} aria-pressed={filter === tag} onclick={() => (picking = filter === tag ? '' : tag)}>{tag}</button>
-      {/each}
-    </div>
-  {/if}
+  <div class="row filter" bind:this={filterBar}>
+    <span class="muted">Filtrar por tag</span>
+    {#each tags as { name, count } (name)}
+      <button
+        class:primary={filter === name}
+        aria-pressed={filter === name}
+        disabled={!count}
+        title={count ? '' : 'Nenhum som tem esta tag. Marca-a no # ao lado de um som'}
+        onclick={() => pick(name)}>{name}{#if count}{' '}<span class="count">{count}</span>{/if}</button
+      >
+    {/each}
+  </div>
 
-  <div class="sections">
+  <div class="sections" bind:this={sectionsBox}>
     {#each sections as section (section.id)}
       {@const rows = tracksOf(section.id)}
       {@const bar = drop?.section === section.id ? drop.bar : -1}
@@ -304,9 +325,22 @@
     margin: 0;
     font-size: 1.2rem;
   }
+  /* Under the header, which also stays, and over the rows but not over their lists. */
   .filter {
-    margin-bottom: 0.8rem;
+    position: sticky;
+    top: var(--header, 0px);
+    z-index: 5;
+    margin: 0 -1.2rem;
+    padding: 0.5rem 1.2rem;
     gap: 0.4rem;
+    background: var(--bg);
+  }
+  .filter button {
+    padding: 0.35rem 0.6rem;
+    font-size: 0.9rem;
+  }
+  .filter .count {
+    opacity: 0.7;
   }
   .sections {
     display: grid;
@@ -456,6 +490,14 @@
   }
   /* Narrow screens: the scene name sits above its card instead of beside it. */
   @media (max-width: 700px) {
+    /* One line that slides sideways, or it would cover half a phone. */
+    .filter {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+    }
+    .filter > * {
+      flex: none;
+    }
     .item {
       flex-direction: column;
       align-items: stretch;

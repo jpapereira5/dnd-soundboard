@@ -839,7 +839,7 @@ function tagsFor(sound: Sources): { tags?: string[] } {
 const TAGS = ['Cidades', 'Eventos', 'Lugares', 'Masmorras', 'Planos', 'Taverna', 'Viagem']
 
 /** Tags some sound has, in alphabetical order. */
-export function usedTags(): string[] {
+function usedTags(): string[] {
   const used = new Set(session.scenes.flatMap((s) => [...s.tracks, ...s.sfx].flatMap((x) => x.tags ?? [])))
   return [...used].sort((a, b) => a.localeCompare(b, 'pt'))
 }
