@@ -65,7 +65,7 @@
               class:drop-before={dropIndex === i}
               class:drop-after={dropIndex === i + 1 && i === scene.sfx.length - 1}
             >
-              <SfxCard {sfx} sceneId={scene.id} hotkey={SFX_KEYS[i]}>
+              <SfxCard {sfx} hotkey={SFX_KEYS[i]}>
                 {#snippet grip()}
                   <!-- svelte-ignore a11y_no_static_element_interactions -->
                   <span

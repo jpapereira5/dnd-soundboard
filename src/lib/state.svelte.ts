@@ -127,6 +127,8 @@ export interface Removed {
   sceneId: string
   /** Where it was in the scene's list. */
   index: number
+  /** Shared by the copies of a sound removed together: they come back together. */
+  batch: string
   wasPlaying: boolean
   track?: Track
   sfx?: Sfx
@@ -1088,6 +1090,83 @@ export function moveToScene(id: string, sceneId: string) {
   players.get(id)?.wake()
 }
 
+// ---------------------------------------------------------------------------
+// One sound in several scenes. Each scene keeps its own copy, with its own
+// player and settings; Todas shows them as one row.
+// ---------------------------------------------------------------------------
+
+export interface Copy<T extends Track | Sfx> {
+  scene: Scene
+  sound: T
+}
+export interface Listed<T extends Track | Sfx> {
+  key: string
+  copies: Copy<T>[]
+  /** The copy its card stands for: the one heard, else the active scene's, else the first. */
+  shown: Copy<T>
+}
+
+/** Groups the copies of each sound, in the order the sounds first appear. */
+export function listSounds<T extends Track | Sfx>(pick: (scene: Scene) => T[]): Listed<T>[] {
+  const rows = new Map<string, Copy<T>[]>()
+  for (const scene of session.scenes) {
+    for (const sound of pick(scene)) {
+      const key = (isFile(sound.ytId) && locate(sound.ytId)) || sound.ytId
+      const row = rows.get(key)
+      if (row) row.push({ scene, sound })
+      else rows.set(key, [{ scene, sound }])
+    }
+  }
+  return [...rows].map(([key, copies]) => {
+    const shown =
+      copies.find((c) => runtime.live[c.sound.id] || isPlaying(c.sound.id)) ??
+      copies.find((c) => runtime.status[c.sound.id] === 'stopping') ??
+      copies.find((c) => c.scene.id === runtime.activeSceneId) ??
+      copies[0]
+    return { key, copies, shown }
+  })
+}
+
+/** Puts a sound in one more scene, with the same settings. One without a scene just moves there. */
+export function addToScene(id: string, sceneId: string) {
+  const from = sceneOfId(id)
+  if (!from || from.id === LOOSE_ID) return moveToScene(id, sceneId)
+  const track = from.tracks.find((t) => t.id === id)
+  const sfx = from.sfx.find((s) => s.id === id)
+  if (track) {
+    const { file, volume, shuffle, endAt, fade } = track
+    addTrack(sceneId, track.group, track.ytId, track.kind, track.title, { file, volume, shuffle, endAt, fade })
+  }
+  if (sfx) addSfx(sceneId, sfx.ytId, sfx.title, sfx.volume, sfx.file)
+}
+
+/** Takes a sound out of a scene. Out of its last one, it stays on the board without a scene. */
+export function takeFromScene(copies: Copy<Track | Sfx>[], sceneId: string) {
+  const here = copies.filter((c) => c.scene.id === sceneId)
+  if (here.length && here.length === copies.length) moveToScene(here.shift()!.sound.id, LOOSE_ID)
+  removeSounds(here.map((c) => c.sound.id))
+}
+
+/** Removes sounds together: one Desfazer brings them all back. */
+export function removeSounds(ids: string[]) {
+  const batch = uid()
+  for (const id of ids) {
+    const scene = sceneOfId(id)
+    if (!scene) continue
+    if (scene.tracks.some((t) => t.id === id)) removeTrack(scene.id, id, batch)
+    else removeSfx(scene.id, id, batch)
+  }
+}
+
+/** Gives the other copies of a sound the settings just changed in one of them. */
+export function shareSettings<T extends Track | Sfx>(from: T, to: T[], ...keys: (keyof T)[]) {
+  for (const sound of to) {
+    for (const key of keys) sound[key] = from[key]
+    if ('group' in sound) applyTrackSettings(sound)
+    else applySfxVolume(sound)
+  }
+}
+
 /** How long a removal can be undone. Longer than a fade, so the sound leaves before its player does. */
 const UNDO_MS = 8000
 
@@ -1103,19 +1182,25 @@ function keepForUndo(entry: Removed) {
 }
 
 /** Removes a track with a fade out. It can be undone for a few seconds. */
-export function removeTrack(sceneId: string, trackId: string) {
+export function removeTrack(sceneId: string, trackId: string, batch = trackId) {
   const scene = session.scenes.find((s) => s.id === sceneId)
   const index = scene?.tracks.findIndex((t) => t.id === trackId) ?? -1
   if (!scene || index < 0) return
   const track = scene.tracks[index]
   const wasPlaying = !!runtime.live[trackId]
   stopTrack(track)
-  keepForUndo({ sceneId, index, wasPlaying, track: $state.snapshot(track) as Track })
+  keepForUndo({ sceneId, index, batch, wasPlaying, track: $state.snapshot(track) as Track })
   scene.tracks = scene.tracks.filter((t) => t.id !== trackId)
 }
 
+/** Brings back everything removed together, last out first in, so each finds its old place. */
+export function undoRemove(batch: string) {
+  const ids = runtime.removed.filter((r) => r.batch === batch).map((r) => (r.track ?? r.sfx)!.id)
+  for (const id of ids.reverse()) putBack(id)
+}
+
 /** Puts a removed sound back where it was, playing again if it was and nothing took its place. */
-export function undoRemove(id: string) {
+function putBack(id: string) {
   const entry = runtime.removed.find((r) => (r.track ?? r.sfx)!.id === id)
   const scene = session.scenes.find((s) => s.id === entry?.sceneId)
   if (entry && scene && sceneOfId(id) === undefined) {
@@ -1140,12 +1225,12 @@ export function addSfx(sceneId: string, ytId: string, title = '', volume = 100, 
 }
 
 /** Removes an effect. It can be undone for a few seconds. */
-export function removeSfx(sceneId: string, sfxId: string) {
+export function removeSfx(sceneId: string, sfxId: string, batch = sfxId) {
   const scene = session.scenes.find((s) => s.id === sceneId)
   const index = scene?.sfx.findIndex((s) => s.id === sfxId) ?? -1
   if (!scene || index < 0) return
   players.get(sfxId)?.stop(0)
-  keepForUndo({ sceneId, index, wasPlaying: false, sfx: $state.snapshot(scene.sfx[index]) as Sfx })
+  keepForUndo({ sceneId, index, batch, wasPlaying: false, sfx: $state.snapshot(scene.sfx[index]) as Sfx })
   scene.sfx = scene.sfx.filter((s) => s.id !== sfxId)
 }
 

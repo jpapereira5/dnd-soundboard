@@ -1,21 +1,25 @@
 <script lang="ts">
   import { runtime, realScenes, undoRemove, forgetRemoved } from '../lib/state.svelte'
 
-  // One line per sound just removed, each with its own Desfazer. They leave
+  // One line per sound just removed, whatever scenes it was in, each with
+  // its own Desfazer. They leave
   // by themselves after a few seconds (see keepForUndo).
-  const from = (id: string) => {
+  const batches = $derived([...new Set(runtime.removed.map((r) => r.batch))].map((batch) => runtime.removed.filter((r) => r.batch === batch)))
+  const from = (id: string, count: number) => {
+    if (count > 1) return `saiu de ${count} cenas`
     const scene = realScenes().find((s) => s.id === id)
     return scene ? `saiu de ${scene.name}` : 'removido'
   }
 </script>
 
 <div class="toasts" role="status">
-  {#each runtime.removed as r (r.track?.id ?? r.sfx?.id)}
+  {#each batches as gone (gone[0].batch)}
+    {@const r = gone[0]}
     {@const item = (r.track ?? r.sfx)!}
     <div class="toast">
-      <span class="text">«{item.title || 'Sem nome'}» {from(r.sceneId)}</span>
-      <button class="primary" onclick={() => undoRemove(item.id)}>Desfazer</button>
-      <button class="icon" title="Fechar" onclick={() => forgetRemoved(item.id)}>✕</button>
+      <span class="text">«{item.title || 'Sem nome'}» {from(r.sceneId, gone.length)}</span>
+      <button class="primary" onclick={() => undoRemove(r.batch)}>Desfazer</button>
+      <button class="icon" title="Fechar" onclick={() => gone.forEach((g) => forgetRemoved((g.track ?? g.sfx)!.id))}>✕</button>
     </div>
   {/each}
   {#if runtime.notice}

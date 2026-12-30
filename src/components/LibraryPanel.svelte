@@ -1,11 +1,13 @@
 <script lang="ts">
-  import type { Group, Kind, Scene } from '../lib/types'
+  import type { Group, Kind, Sfx, Track } from '../lib/types'
   import { LOOSE_ID, LOOSE_NAME } from '../lib/types'
-  import { session, realScenes, runtime, viewScene, moveToScene, addSound, addFolder, missingFiles, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
+  import { session, realScenes, runtime, viewScene, listSounds, addToScene, takeFromScene, addSound, addFolder, missingFiles, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
+  import type { Listed } from '../lib/state.svelte'
   import { gridIndex } from '../lib/dnd'
   import TrackCard from './TrackCard.svelte'
   import SfxCard from './SfxCard.svelte'
   import AddMediaForm from './AddMediaForm.svelte'
+  import ScenesMenu from './ScenesMenu.svelte'
 
   // Every sound of every scene, sorted by kind instead of by scene. The
   // cards are the same ones the scenes show, bound to the same tracks, so
@@ -15,36 +17,53 @@
     { id: 'battle', label: 'Combate' },
     { id: 'ambience', label: 'Ambiente' },
   ]
-  const tracksOf = (group: Group) =>
-    session.scenes.flatMap((scene) => scene.tracks.filter((t) => t.group === group).map((track) => ({ scene, track })))
-  const effects = $derived(session.scenes.flatMap((scene) => scene.sfx.map((sfx) => ({ scene, sfx }))))
+  // A sound that is in several scenes is one row, for all its copies.
+  type Section = Group | 'sfx'
+  type Row = Listed<Track | Sfx>
+
+  // Giving a scene to a sound changes its place in the list. While its menu
+  // is open the rows stay where they are, or it would run from the pointer.
+  let menu = $state<{ section: Section; key: string; order: string[] } | null>(null)
+  function inOrder<T extends Track | Sfx>(section: Section, rows: Listed<T>[]): Listed<T>[] {
+    if (menu?.section !== section) return rows
+    const place = (row: Listed<T>) => (menu!.order.includes(row.key) ? menu!.order.indexOf(row.key) : Infinity)
+    return [...rows].sort((a, b) => (place(a) === place(b) ? 0 : place(a) - place(b)))
+  }
+  const tracksOf = (group: Group) => inOrder(group, listSounds((scene) => scene.tracks.filter((t) => t.group === group)))
+  const effects = $derived(inOrder('sfx', listSounds((scene) => scene.sfx)))
+  const others = <T extends Track | Sfx>(row: Listed<T>) => row.copies.map((c) => c.sound).filter((s) => s !== row.shown.sound)
 
   // Any sound can be dragged by its grip, to another place in its section or
-  // into another one. That changes its kind, never its scene: rows are listed scene by scene, so the bar
-  // shows where it will really land, among its own scene's rows.
-  type Section = Group | 'sfx'
-  type Row = { scene: Scene; id: string }
-  let drag = $state<{ sceneId: string; id: string; from: Section; playlist: boolean } | null>(null)
+  // into another one. That changes its kind, never its scenes: rows are listed
+  // by the first scene of each, so the bar shows where it will really land,
+  // among that scene's rows.
+  let drag = $state<{ row: Row; from: Section; playlist: boolean } | null>(null)
   let drop = $state<{ section: Section; target: number; bar: number } | null>(null)
 
   const sfxBar = $derived(drop?.section === 'sfx' ? drop.bar : -1)
+  const home = (row: Row) => row.copies[0].scene.id
 
   /** Position among the scene's own sounds of the section, and the row the bar goes before. */
-  function landing(rows: Row[], index: number) {
-    const own = rows.flatMap((r, i) => (r.scene.id === drag!.sceneId && r.id !== drag!.id ? [i] : []))
-    const target = own.filter((i) => i < index).length
-    if (target < own.length) return { target, bar: own[target] }
-    if (own.length) return { target, bar: own[own.length - 1] + 1 }
+  function landing(section: Section, rows: Row[], index: number) {
+    const { row: dragged } = drag!
+    const scene = dragged.copies[0].scene
+    const own = rows.flatMap((r, i) => (home(r) === scene.id && r.key !== dragged.key ? [i] : []))
+    const before = own.filter((i) => i < index).length
+    // The scene may also have sounds listed under an earlier scene, so its own list is asked.
+    const list: (Track | Sfx)[] = (section === 'sfx' ? scene.sfx : scene.tracks.filter((t) => t.group === section)).filter((s) => s.id !== dragged.copies[0].sound.id)
+    const at = (i: number) => list.indexOf(rows[i].copies[0].sound)
+    if (before < own.length) return { target: at(own[before]), bar: own[before] }
+    if (own.length) return { target: at(own[own.length - 1]) + 1, bar: own[own.length - 1] + 1 }
     // First of its scene in this section: it goes where the scene's turn comes.
     const order = (id: string) => session.scenes.findIndex((s) => s.id === id)
-    const next = rows.findIndex((r) => r.id !== drag!.id && order(r.scene.id) > order(drag!.sceneId))
-    return { target, bar: next < 0 ? rows.length : next }
+    const next = rows.findIndex((r) => r.key !== dragged.key && order(home(r)) > order(scene.id))
+    return { target: list.length, bar: next < 0 ? rows.length : next }
   }
 
-  function onDragStart(e: DragEvent, sceneId: string, id: string, from: Section, playlist = false) {
-    drag = { sceneId, id, from, playlist }
+  function onDragStart(e: DragEvent, row: Row, from: Section) {
+    drag = { row, from, playlist: 'kind' in row.shown.sound && row.shown.sound.kind === 'playlist' }
     // Firefox only starts a drag when some data is set.
-    e.dataTransfer?.setData('text/plain', id)
+    e.dataTransfer?.setData('text/plain', row.key)
     if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
   }
 
@@ -56,7 +75,7 @@
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
     const box = e.currentTarget as HTMLElement
     if (section === 'sfx') {
-      drop = { section, ...landing(rows, gridIndex(box.querySelectorAll('.effect'), e.clientX, e.clientY)) }
+      drop = { section, ...landing(section, rows, gridIndex(box.querySelectorAll('.effect'), e.clientX, e.clientY)) }
       return
     }
     // The first row whose middle is below the pointer; past them all, the end.
@@ -65,16 +84,23 @@
       const rect = el.getBoundingClientRect()
       return e.clientY < rect.top + rect.height / 2
     })
-    drop = { section, ...landing(rows, hit < 0 ? items.length : hit) }
+    drop = { section, ...landing(section, rows, hit < 0 ? items.length : hit) }
   }
 
   function onDrop(e: DragEvent) {
     e.preventDefault()
     if (drag && drop) {
-      if (drop.section === 'sfx' && drag.from === 'sfx') moveSfxTo(drag.sceneId, drag.id, drop.target)
-      else if (drop.section === 'sfx') trackToSfx(drag.sceneId, drag.id, drop.target)
-      else if (drag.from === 'sfx') sfxToTrack(drag.sceneId, drag.id, drop.section, drop.target)
-      else moveTrackTo(drag.sceneId, drag.id, drop.section, drop.target)
+      const { section } = drop
+      // The first scene's copy lands where the bar is. In the others, reordering
+      // changes nothing, and a new section takes the sound at its end.
+      drag.row.copies.forEach(({ scene, sound }, i) => {
+        if (i > 0 && section === drag!.from) return
+        const target = i === 0 ? drop!.target : Infinity
+        if (section === 'sfx' && drag!.from === 'sfx') moveSfxTo(scene.id, sound.id, target)
+        else if (section === 'sfx') trackToSfx(scene.id, sound.id, target)
+        else if (drag!.from === 'sfx') sfxToTrack(scene.id, sound.id, section, target)
+        else moveTrackTo(scene.id, sound.id, section, target)
+      })
     }
     onDragEnd()
   }
@@ -124,34 +150,31 @@
   ]
 </script>
 
-{#snippet tag(scene: Scene, id: string, from: Section, playlist: boolean)}
+{#snippet tag(row: Row, from: Section, rows: Row[])}
+  {@const inside = [...new Set(row.copies.map((c) => c.scene.id))].filter((id) => id !== LOOSE_ID)}
   <div class="tag">
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <span
       class="grip"
       draggable="true"
-      title="Arrastar para reordenar ou mudar de secção. O som fica na mesma cena."
-      ondragstart={(e) => onDragStart(e, scene.id, id, from, playlist)}
+      title="Arrastar para reordenar ou mudar de secção. O som fica nas mesmas cenas."
+      ondragstart={(e) => onDragStart(e, row, from)}
       ondragend={onDragEnd}>⠿</span
     >
-    {#if scene.id === LOOSE_ID}
-      <!-- No scene to open: the same spot offers to give it one. -->
-      <select class="scene-chip" title="Som sem cena. Escolhe uma para o passar para lá." value={LOOSE_ID} onchange={(e) => moveToScene(id, e.currentTarget.value)}>
-        <option value={LOOSE_ID}>{LOOSE_NAME}</option>
-        {#each scenes as s (s.id)}
-          <option value={s.id}>{s.name}</option>
-        {/each}
-      </select>
-    {:else}
-      <button class="scene-chip" title="Abrir a cena «{scene.name}»" onclick={() => viewScene(scene.id)}>{scene.name}</button>
-    {/if}
+    <ScenesMenu
+      name={(row.shown.scene.id === LOOSE_ID ? row.copies[0] : row.shown).scene.name}
+      {inside}
+      bind:open={() => menu?.section === from && menu.key === row.key, (open) => (menu = open ? { section: from, key: row.key, order: rows.map((r) => r.key) } : null)}
+      ontoggle={(id, on) => (on ? addToScene(row.shown.sound.id, id) : takeFromScene(row.copies, id))}
+      onview={viewScene}
+    />
   </div>
 {/snippet}
 
 <section class="library">
   <div class="row head">
     <h2>Todas as faixas</h2>
-    <span class="muted">Todos os sons, por tipo. Clica no nome da cena para a abrir; arrasta a pega ⠿ para reordenar ou mudar de secção.</span>
+    <span class="muted">Todos os sons, por tipo. Clica no nome da cena para escolher as cenas do som; arrasta a pega ⠿ para reordenar ou mudar de secção.</span>
   </div>
 
   <div class="sections">
@@ -159,13 +182,13 @@
       {@const rows = tracksOf(section.id)}
       {@const bar = drop?.section === section.id ? drop.bar : -1}
       <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div class="box" ondragover={(e) => onDragOver(e, section.id, rows.map((r) => ({ scene: r.scene, id: r.track.id })))} ondrop={onDrop} ondragleave={onDragLeave}>
+      <div class="box" ondragover={(e) => onDragOver(e, section.id, rows)} ondrop={onDrop} ondragleave={onDragLeave}>
         <h3>{section.label} <span class="muted count">{rows.length}</span></h3>
         <div class="list" class:drop-end={bar === rows.length}>
-          {#each rows as { scene, track }, i (track.id)}
-            <div class="item" class:dragging={drag?.id === track.id} class:drop-before={bar === i}>
-              {@render tag(scene, track.id, section.id, track.kind === 'playlist')}
-              <TrackCard {track} sceneId={scene.id} />
+          {#each rows as row, i (row.key)}
+            <div class="item" class:dragging={drag?.from === section.id && drag.row.key === row.key} class:drop-before={bar === i}>
+              {@render tag(row, section.id, rows)}
+              <TrackCard track={row.shown.sound} twins={others(row)} />
             </div>
           {:else}
             <span class="muted none">Nenhuma faixa.</span>
@@ -175,22 +198,22 @@
     {/each}
 
     <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div class="box" ondragover={(e) => onDragOver(e, 'sfx', effects.map((r) => ({ scene: r.scene, id: r.sfx.id })))} ondrop={onDrop} ondragleave={onDragLeave}>
+    <div class="box" ondragover={(e) => onDragOver(e, 'sfx', effects)} ondrop={onDrop} ondragleave={onDragLeave}>
       <h3>Efeitos <span class="muted count">{effects.length}</span></h3>
       <div class="list" class:drop-end={sfxBar === 0 && effects.length === 0}>
         {#if effects.length === 0}
           <span class="muted none">Nenhum efeito.</span>
         {:else}
           <div class="grid">
-            {#each effects as { scene, sfx }, i (sfx.id)}
+            {#each effects as row, i (row.key)}
               <div
                 class="effect"
-                class:dragging={drag?.id === sfx.id}
+                class:dragging={drag?.from === 'sfx' && drag.row.key === row.key}
                 class:drop-left={sfxBar === i}
                 class:drop-right={sfxBar === i + 1 && i === effects.length - 1}
               >
-                {@render tag(scene, sfx.id, 'sfx', false)}
-                <SfxCard {sfx} sceneId={scene.id} />
+                {@render tag(row, 'sfx', effects)}
+                <SfxCard sfx={row.shown.sound} twins={others(row)} />
               </div>
             {/each}
           </div>
@@ -339,19 +362,6 @@
   .grip:active {
     cursor: grabbing;
   }
-  /* The scene a sound belongs to; a button, since it opens that scene. The
-     width is set, not only the basis: the menu of a loose sound would grow to
-     its longest scene name and push its row out of line. */
-  .scene-chip {
-    flex: 0 0 auto;
-    width: 8rem;
-    padding: 0.3rem 0.5rem;
-    font-size: 0.85rem;
-    color: var(--muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
@@ -401,11 +411,6 @@
   .drop-right::after {
     right: calc(-0.4rem - 2px);
   }
-  .effect .scene-chip {
-    flex: 0 1 auto;
-    width: auto;
-    max-width: 8rem;
-  }
   /* Too narrow for a card on one line: let its controls wrap. */
   @media (max-width: 1240px) {
     .item > :global(.track) {
@@ -418,11 +423,6 @@
       flex-direction: column;
       align-items: stretch;
       gap: 0.3rem;
-    }
-    .scene-chip {
-      flex: 0 1 auto;
-      width: auto;
-      max-width: 100%;
     }
   }
 </style>

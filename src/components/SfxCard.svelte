@@ -1,14 +1,16 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { Sfx } from '../lib/types'
-  import { runtime, playSfx, removeSfx, applySfxVolume, retryPlayer, copySfx, replaceSound, fileName } from '../lib/state.svelte'
+  import { runtime, playSfx, removeSounds, shareSettings, applySfxVolume, retryPlayer, copySfx, replaceSound, fileName } from '../lib/state.svelte'
   import { mediaUrl, copyText } from '../lib/url'
   import AddMediaForm from './AddMediaForm.svelte'
 
   // One effect: fire button, name, copy, remove and volume. `hotkey` is the
   // key that fires it in its scene's view and `grip` its drag handle there;
   // the library shows no key and has its own handle outside the card.
-  let { sfx, sceneId, hotkey = '', grip }: { sfx: Sfx; sceneId: string; hotkey?: string; grip?: Snippet } = $props()
+  // `twins` are the same effect in other scenes, as in TrackCard.
+  let { sfx, twins = [], hotkey = '', grip }: { sfx: Sfx; twins?: Sfx[]; hotkey?: string; grip?: Snippet } = $props()
+  const everyone = $derived([sfx, ...twins])
 
   const status = $derived(runtime.status[sfx.id] ?? 'idle')
   /** The name comes from the folder, so it is changed there. */
@@ -38,22 +40,22 @@
     {#if status === 'error'}
       <div class="error">
         Erro: {runtime.errors[sfx.id]}
-        <button class="icon" title="Tentar carregar de novo" onclick={() => retryPlayer(sfx.id)}>↻</button>
+        <button class="icon" title="Tentar carregar de novo" onclick={() => everyone.forEach((s) => retryPlayer(s.id))}>↻</button>
         <button class="icon" class:primary={swapping} title="Trocar por outro ficheiro ou link. O nome e o volume ficam." onclick={() => (swapping = !swapping)}>⇄</button>
       </div>
       {#if swapping}
-        <AddMediaForm named={false} actions={[{ label: 'Trocar', videoOnly: true, onadd: (ytId, kind) => replaceSound(sfx.id, ytId, kind) }]} />
+        <AddMediaForm named={false} actions={[{ label: 'Trocar', videoOnly: true, onadd: (ytId, kind) => everyone.forEach((s) => replaceSound(s.id, ytId, kind)) }]} />
       {/if}
     {/if}
     <div class="row">
       {@render grip?.()}
-      <input class="name" type="text" bind:value={sfx.title} placeholder="Nome" readonly={named} title={named ? 'O nome é o do ficheiro na pasta: para o mudar, muda o nome do ficheiro' : undefined} />
+      <input class="name" type="text" bind:value={sfx.title} oninput={() => shareSettings(sfx, twins, 'title')} placeholder="Nome" readonly={named} title={named ? 'O nome é o do ficheiro na pasta: para o mudar, muda o nome do ficheiro' : undefined} />
       <button class="icon" title="Copiar: o link fica na área de transferência e o efeito pronto a colar noutra cena" onclick={copy}>{linkCopied ? '✓' : '⧉'}</button>
-      <button class="icon danger" title="Remover efeito" onclick={() => removeSfx(sceneId, sfx.id)}>✕</button>
+      <button class="icon danger" title={twins.length ? 'Remover das cenas todas' : 'Remover efeito'} onclick={() => removeSounds(everyone.map((s) => s.id))}>✕</button>
     </div>
     <label class="vol">
       <span class="muted">Vol</span>
-      <input type="range" min="0" max="100" bind:value={sfx.volume} oninput={() => applySfxVolume(sfx)} />
+      <input type="range" min="0" max="100" bind:value={sfx.volume} oninput={() => (applySfxVolume(sfx), shareSettings(sfx, twins, 'volume'))} />
       <span class="num">{sfx.volume}</span>
     </label>
   </div>

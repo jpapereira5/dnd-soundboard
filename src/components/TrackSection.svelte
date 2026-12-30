@@ -93,7 +93,7 @@
           ondragstart={(e) => onDragStart(e, track.id)}
           ondragend={onDragEnd}>⠿</span
         >
-        <TrackCard {track} sceneId={scene.id} />
+        <TrackCard {track} />
       </div>
     {/each}
   </div>

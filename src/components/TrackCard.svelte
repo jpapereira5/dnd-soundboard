@@ -1,12 +1,20 @@
 <script lang="ts">
   import type { Track } from '../lib/types'
-  import { runtime, isPlaying, playTrack, stopTrack, removeTrack, applyTrackSettings, nextInPlaylist, retryPlayer, copyTrack, replaceSound, fileName } from '../lib/state.svelte'
+  import { runtime, isPlaying, playTrack, stopTrack, removeSounds, shareSettings, applyTrackSettings, nextInPlaylist, retryPlayer, copyTrack, replaceSound, fileName } from '../lib/state.svelte'
   import { formatTime, parseTime } from '../lib/time'
   import { mediaUrl, copyText } from '../lib/url'
   import { isFile } from '../lib/folder.svelte'
   import AddMediaForm from './AddMediaForm.svelte'
 
-  let { track, sceneId }: { track: Track; sceneId: string } = $props()
+  // `twins` are the same track in other scenes. Only the library gives them:
+  // there one card stands for all, so what is changed on it goes to each.
+  let { track, twins = [] }: { track: Track; twins?: Track[] } = $props()
+
+  function changed(...keys: (keyof Track)[]) {
+    applyTrackSettings(track)
+    shareSettings(track, twins, ...keys)
+  }
+  const everyone = $derived([track, ...twins])
 
   const status = $derived(runtime.status[track.id] ?? 'loading')
   const source = $derived(track.kind === 'playlist' ? 'Playlist' : isFile(runtime.source[track.id] ?? track.ytId) ? 'Ficheiro do PC' : 'YouTube')
@@ -40,7 +48,7 @@
   function setEnd(input: HTMLInputElement) {
     track.endAt = parseTime(input.value)
     input.value = formatTime(track.endAt)
-    applyTrackSettings(track)
+    changed('endAt')
   }
 
   /** One copy: the link goes to the system clipboard, and the track is ready to paste into any scene. */
@@ -59,11 +67,12 @@
 
   function toggleFade() {
     track.fade = track.fade === false ? undefined : false
+    changed('fade')
   }
 
   function toggleShuffle() {
     track.shuffle = !track.shuffle
-    applyTrackSettings(track)
+    changed('shuffle')
   }
 </script>
 
@@ -74,17 +83,18 @@
     class="title"
     type="text"
     bind:value={track.title}
+    oninput={() => changed('title')}
     readonly={named}
     title={named ? 'O nome é o do ficheiro na pasta: para o mudar, muda o nome do ficheiro' : undefined}
     placeholder={nowTitle || source}
   />
   {#if status === 'error' && swapping}
-    <AddMediaForm allowPlaylist named={false} actions={[{ label: 'Trocar', onadd: (ytId, kind) => replaceSound(track.id, ytId, kind) }]} />
+    <AddMediaForm allowPlaylist named={false} actions={[{ label: 'Trocar', onadd: (ytId, kind) => everyone.forEach((t) => replaceSound(t.id, ytId, kind)) }]} />
     <button class="icon" title="Cancelar a troca" onclick={() => (swapping = false)}>✕</button>
   {:else}
     {#if status === 'error'}
       <span class="error">{runtime.errors[track.id]}</span>
-      <button class="icon" title="Tentar carregar de novo" onclick={() => retryPlayer(track.id)}>↻</button>
+      <button class="icon" title="Tentar carregar de novo" onclick={() => everyone.forEach((t) => retryPlayer(t.id))}>↻</button>
       <button class="icon" title="Trocar por outro ficheiro ou link. O nome, o volume e o resto ficam." onclick={() => (swapping = true)}>⇄</button>
     {/if}
 
@@ -113,11 +123,11 @@
       />
     {/if}
 
-    <input class="vol" type="range" min="0" max="100" bind:value={track.volume} oninput={() => applyTrackSettings(track)} />
+    <input class="vol" type="range" min="0" max="100" bind:value={track.volume} oninput={() => changed('volume')} />
     <span class="num">{track.volume}</span>
 
     <button class="icon" title="Copiar: o link fica na área de transferência e a faixa pronta a colar noutra cena" onclick={copy}>{linkCopied ? '✓' : '⧉'}</button>
-    <button class="icon danger" title="Remover track" onclick={() => removeTrack(sceneId, track.id)}>✕</button>
+    <button class="icon danger" title={twins.length ? 'Remover das cenas todas' : 'Remover track'} onclick={() => removeSounds(everyone.map((t) => t.id))}>✕</button>
   {/if}
 </div>
 
