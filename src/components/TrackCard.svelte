@@ -1,9 +1,10 @@
 <script lang="ts">
   import type { Track } from '../lib/types'
-  import { runtime, isPlaying, playTrack, stopTrack, removeTrack, applyTrackSettings, nextInPlaylist, retryPlayer, copyTrack } from '../lib/state.svelte'
+  import { runtime, isPlaying, playTrack, stopTrack, removeTrack, applyTrackSettings, nextInPlaylist, retryPlayer, copyTrack, replaceSound } from '../lib/state.svelte'
   import { formatTime, parseTime } from '../lib/time'
   import { mediaUrl, copyText } from '../lib/url'
   import { isFile } from '../lib/folder.svelte'
+  import AddMediaForm from './AddMediaForm.svelte'
 
   let { track, sceneId }: { track: Track; sceneId: string } = $props()
 
@@ -46,6 +47,12 @@
     setTimeout(() => (linkCopied = false), 1500)
   }
 
+  /** A track that cannot play can be given another file or link: a form takes the controls' place. */
+  let swapping = $state(false)
+  $effect(() => {
+    if (status !== 'error') swapping = false
+  })
+
   function toggleFade() {
     track.fade = track.fade === false ? undefined : false
   }
@@ -65,41 +72,47 @@
     bind:value={track.title}
     placeholder={nowTitle || source}
   />
-  {#if status === 'error'}
-    <span class="error">{runtime.errors[track.id]}</span>
-    <button class="icon" title="Tentar carregar de novo" onclick={() => retryPlayer(track.id)}>↻</button>
+  {#if status === 'error' && swapping}
+    <AddMediaForm allowPlaylist named={false} actions={[{ label: 'Trocar', onadd: (ytId, kind) => replaceSound(track.id, ytId, kind) }]} />
+    <button class="icon" title="Cancelar a troca" onclick={() => (swapping = false)}>✕</button>
+  {:else}
+    {#if status === 'error'}
+      <span class="error">{runtime.errors[track.id]}</span>
+      <button class="icon" title="Tentar carregar de novo" onclick={() => retryPlayer(track.id)}>↻</button>
+      <button class="icon" title="Trocar por outro ficheiro ou link. O nome, o volume e o resto ficam." onclick={() => (swapping = true)}>⇄</button>
+    {/if}
+
+    <!-- Same pair as the scene header: Play → Loading (yellow) → Playing (green); Stop grey until something sounds, red while it fades out. -->
+    <button class="play" class:primary={loading} class:ok={playing} disabled={status === 'error'} onclick={() => playTrack(track)}>{playLabel}</button>
+    <button class="stop danger" class:on={stopping} disabled={!sounding && !stopping} onclick={() => stopTrack(track)}>{stopping ? '■ Fading out' : '■ Stop'}</button>
+    {#if track.kind === 'playlist'}
+      <button class="icon" title="Faixa seguinte" onclick={() => nextInPlaylist(track)}>⏭</button>
+      <button class="icon" class:primary={track.shuffle} title="Shuffle" onclick={toggleShuffle}>🔀</button>
+    {/if}
+
+    <button
+      class="fade"
+      class:primary={track.fade !== false}
+      title={track.fade === false ? 'Fade in desligado: a faixa entra de imediato. O fade out mantém-se. Clica para ligar.' : 'Fade in de 6 s ao arrancar. Clica para desligar; o fade out mantém-se sempre.'}
+      onclick={toggleFade}>Fade</button
+    >
+    {#if track.kind === 'video'}
+      <input
+        class="end"
+        type="text"
+        value={formatTime(track.endAt)}
+        placeholder="fim"
+        title="Tocar só até este ponto e voltar ao início, com o mesmo fade. Vazio: até ao fim. Exemplo: 1:30"
+        onchange={(e) => setEnd(e.currentTarget)}
+      />
+    {/if}
+
+    <input class="vol" type="range" min="0" max="100" bind:value={track.volume} oninput={() => applyTrackSettings(track)} />
+    <span class="num">{track.volume}</span>
+
+    <button class="icon" title="Copiar: o link fica na área de transferência e a faixa pronta a colar noutra cena" onclick={copy}>{linkCopied ? '✓' : '⧉'}</button>
+    <button class="icon danger" title="Remover track" onclick={() => removeTrack(sceneId, track.id)}>✕</button>
   {/if}
-
-  <!-- Same pair as the scene header: Play → Loading (yellow) → Playing (green); Stop grey until something sounds, red while it fades out. -->
-  <button class="play" class:primary={loading} class:ok={playing} disabled={status === 'error'} onclick={() => playTrack(track)}>{playLabel}</button>
-  <button class="stop danger" class:on={stopping} disabled={!sounding && !stopping} onclick={() => stopTrack(track)}>{stopping ? '■ Fading out' : '■ Stop'}</button>
-  {#if track.kind === 'playlist'}
-    <button class="icon" title="Faixa seguinte" onclick={() => nextInPlaylist(track)}>⏭</button>
-    <button class="icon" class:primary={track.shuffle} title="Shuffle" onclick={toggleShuffle}>🔀</button>
-  {/if}
-
-  <button
-    class="fade"
-    class:primary={track.fade !== false}
-    title={track.fade === false ? 'Fade in desligado: a faixa entra de imediato. O fade out mantém-se. Clica para ligar.' : 'Fade in de 6 s ao arrancar. Clica para desligar; o fade out mantém-se sempre.'}
-    onclick={toggleFade}>Fade</button
-  >
-  {#if track.kind === 'video'}
-    <input
-      class="end"
-      type="text"
-      value={formatTime(track.endAt)}
-      placeholder="fim"
-      title="Tocar só até este ponto e voltar ao início, com o mesmo fade. Vazio: até ao fim. Exemplo: 1:30"
-      onchange={(e) => setEnd(e.currentTarget)}
-    />
-  {/if}
-
-  <input class="vol" type="range" min="0" max="100" bind:value={track.volume} oninput={() => applyTrackSettings(track)} />
-  <span class="num">{track.volume}</span>
-
-  <button class="icon" title="Copiar: o link fica na área de transferência e a faixa pronta a colar noutra cena" onclick={copy}>{linkCopied ? '✓' : '⧉'}</button>
-  <button class="icon danger" title="Remover track" onclick={() => removeTrack(sceneId, track.id)}>✕</button>
 </div>
 
 <style>
@@ -125,6 +138,10 @@
   /* The message and its retry button take their room from the title. */
   .failed .title {
     min-width: 5rem;
+  }
+  .track :global(form.add) {
+    flex: 3 1 24rem;
+    margin-top: 0;
   }
   .title:hover,
   .title:focus {

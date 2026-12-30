@@ -7,9 +7,14 @@
 
   /**
    * One submit button per action, e.g. "+ Música" and "+ Efeito" on the same
-   * form. An action with `videoOnly` rejects playlist links.
+   * form. An action with `videoOnly` rejects playlist links. `named` off
+   * hides the name, for a sound that already has one.
    */
-  let { actions, allowPlaylist = false }: { actions: { label: string; onadd: Add; videoOnly?: boolean }[]; allowPlaylist?: boolean } = $props()
+  let {
+    actions,
+    allowPlaylist = false,
+    named = true,
+  }: { actions: { label: string; onadd: Add; videoOnly?: boolean }[]; allowPlaylist?: boolean; named?: boolean } = $props()
 
   let url = $state('')
   let title = $state('')
@@ -76,7 +81,9 @@
       {/each}
     </select>
   {/if}
-  <input class="name" type="text" bind:value={title} placeholder="Nome (opcional)" />
+  {#if named}
+    <input class="name" type="text" bind:value={title} placeholder="Nome (opcional)" />
+  {/if}
   {#if hasBoth}
     <select bind:value={prefer}>
       <option value="playlist">a playlist toda</option>

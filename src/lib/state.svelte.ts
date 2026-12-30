@@ -2,7 +2,7 @@ import { untrack } from 'svelte'
 import type { Group, Kind, PlayerStatus, Scene, Session, Sfx, Track } from './types'
 import { FADE_MS, GROUPS, LOOSE_ID, LOOSE_NAME, uid } from './types'
 import { TrackPlayer, setPrimePriority } from './youtube'
-import { fileOf, isFile, onFolderChange, sameFile, videoOf } from './folder.svelte'
+import { fileOf, hasFile, isFile, onFolderChange, sameFile, videoOf } from './folder.svelte'
 import { sessionFromLink, sessionFromUrl, writeLink, currentLink } from './sync'
 import { publishLink, fetchLatestLink, PUBLISH_ENABLED, READ_ENABLED } from './publish'
 
@@ -772,7 +772,8 @@ function sourcesOf(ytId: string, kind: Kind = 'video', file?: string): { ytId: s
     const video = videoOf(ytId)
     return video ? { ytId: video, file: ytId } : { ytId }
   }
-  const found = file ?? fileOf(ytId)
+  // A file that was renamed is found again through the folder's list.
+  const found = file && hasFile(file) ? file : (fileOf(ytId) ?? file)
   return found ? { ytId, file: found } : { ytId }
 }
 
@@ -841,6 +842,32 @@ export function addSound(sceneId: string, section: Group | 'sfx', ytId: string, 
   }
   if (section === 'sfx') addSfx(sceneId, ytId, title)
   else addTrack(sceneId, section, ytId, kind, title)
+}
+
+/**
+ * Puts another sound in the place of one that cannot play. Its name, volume,
+ * position and the rest stay. False when the scene already has that sound,
+ * which would leave it there twice.
+ */
+export function replaceSound(id: string, ytId: string, kind: Kind): boolean {
+  const scene = sceneOfId(id)
+  const track = scene?.tracks.find((t) => t.id === id)
+  const target = track ?? scene?.sfx.find((s) => s.id === id)
+  if (!scene || !target) return false
+  const sources = sourcesOf(ytId, kind)
+  const twin = (track ? scene.tracks : scene.sfx).find((s) => s.id !== id && sameSound(s, sources))
+  if (twin) {
+    notify(`«${twin.title || runtime.titles[twin.id] || 'Esse som'}» já está em ${scene.name}`)
+    return false
+  }
+  if (target.ytId === sources.ytId && target.file === sources.file) {
+    retryPlayer(id)
+    return true
+  }
+  target.ytId = sources.ytId
+  target.file = sources.file
+  if (track) track.kind = kind
+  return true
 }
 
 export function addTrack(

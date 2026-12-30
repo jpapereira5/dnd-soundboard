@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { Sfx } from '../lib/types'
-  import { runtime, playSfx, removeSfx, applySfxVolume, retryPlayer, copySfx } from '../lib/state.svelte'
+  import { runtime, playSfx, removeSfx, applySfxVolume, retryPlayer, copySfx, replaceSound } from '../lib/state.svelte'
   import { mediaUrl, copyText } from '../lib/url'
+  import AddMediaForm from './AddMediaForm.svelte'
 
   // One effect: fire button, name, copy, remove and volume. `hotkey` is the
   // key that fires it in its scene's view and `grip` its drag handle there;
@@ -10,6 +11,12 @@
   let { sfx, sceneId, hotkey = '', grip }: { sfx: Sfx; sceneId: string; hotkey?: string; grip?: Snippet } = $props()
 
   const status = $derived(runtime.status[sfx.id] ?? 'idle')
+
+  /** As in TrackCard: an effect that cannot play can be given another file or link. */
+  let swapping = $state(false)
+  $effect(() => {
+    if (status !== 'error') swapping = false
+  })
 
   /** One copy: the link goes to the system clipboard, and the effect is ready to paste into any scene. */
   let linkCopied = $state(false)
@@ -30,7 +37,11 @@
       <div class="error">
         Erro: {runtime.errors[sfx.id]}
         <button class="icon" title="Tentar carregar de novo" onclick={() => retryPlayer(sfx.id)}>↻</button>
+        <button class="icon" class:primary={swapping} title="Trocar por outro ficheiro ou link. O nome e o volume ficam." onclick={() => (swapping = !swapping)}>⇄</button>
       </div>
+      {#if swapping}
+        <AddMediaForm named={false} actions={[{ label: 'Trocar', videoOnly: true, onadd: (ytId, kind) => replaceSound(sfx.id, ytId, kind) }]} />
+      {/if}
     {/if}
     <div class="row">
       {@render grip?.()}
@@ -53,6 +64,8 @@
   .body {
     padding: 0.6rem 0.7rem 0.7rem;
     display: grid;
+    /* Never wider than the card, whatever it holds. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.5rem;
     min-width: 0;
   }
@@ -72,6 +85,13 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .body :global(form.add) {
+    margin-top: 0;
+  }
+  .body :global(form.add .url) {
+    flex-basis: 100%;
+    min-width: 0;
   }
   .name {
     flex: 1;
