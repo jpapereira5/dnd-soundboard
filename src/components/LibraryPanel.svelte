@@ -12,7 +12,7 @@
   // anything played or changed here is the scene's own track.
   const sections: { id: Group; label: string }[] = [
     { id: 'music', label: 'Música' },
-    { id: 'battle', label: 'Batalha' },
+    { id: 'battle', label: 'Combate' },
     { id: 'ambience', label: 'Ambiente' },
   ]
   const tracksOf = (group: Group) =>
@@ -111,7 +111,7 @@
   })
   const actions = [
     adder('+ Música', 'music'),
-    adder('+ Batalha', 'battle'),
+    adder('+ Combate', 'battle'),
     adder('+ Ambiente', 'ambience'),
     {
       label: '+ Efeito',
@@ -224,7 +224,7 @@
           <span class="muted">Colar «{runtime.clipboard.title || runtime.clipboard.ytId}» em</span>
           {@render scenePicker(pasteId)}
           <button onclick={() => pasteAsTrack(pasteId, 'music')}>Música</button>
-          <button onclick={() => pasteAsTrack(pasteId, 'battle')}>Batalha</button>
+          <button onclick={() => pasteAsTrack(pasteId, 'battle')}>Combate</button>
           <button onclick={() => pasteAsTrack(pasteId, 'ambience')}>Ambiente</button>
           {#if runtime.clipboard.kind === 'video'}
             <button onclick={() => pasteAsSfx(pasteId)}>Efeitos</button>

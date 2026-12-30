@@ -79,7 +79,7 @@ export function sameFile(a: string, b: string): boolean {
 export function sectionOf(file: string): Group | 'sfx' {
   const [top, ...rest] = filePath(file).split('/')
   const name = rest.length ? top.toLowerCase() : ''
-  if (/^(batalha|combate)/.test(name)) return 'battle'
+  if (/^combate/.test(name)) return 'battle'
   // Creature sounds go over the music, looping, and must be easy to stop.
   if (/^(ambiente|criatura)/.test(name)) return 'ambience'
   return /^efeito/.test(name) ? 'sfx' : 'music'

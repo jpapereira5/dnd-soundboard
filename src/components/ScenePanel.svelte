@@ -32,7 +32,7 @@
   })
   const actions = [
     adder('+ Música', 'music'),
-    adder('+ Batalha', 'battle'),
+    adder('+ Combate', 'battle'),
     adder('+ Ambiente', 'ambience'),
     {
       label: '+ Efeito',
@@ -89,7 +89,7 @@
         <span class="paste row">
           <span class="muted">Colar «{runtime.clipboard.title || runtime.clipboard.ytId}» em</span>
           <button onclick={() => pasteAsTrack(scene.id, 'music')}>Música</button>
-          <button onclick={() => pasteAsTrack(scene.id, 'battle')}>Batalha</button>
+          <button onclick={() => pasteAsTrack(scene.id, 'battle')}>Combate</button>
           <button onclick={() => pasteAsTrack(scene.id, 'ambience')}>Ambiente</button>
           {#if runtime.clipboard.kind === 'video'}
             <button onclick={() => pasteAsSfx(scene.id)}>Efeitos</button>

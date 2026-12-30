@@ -76,7 +76,7 @@
   <button
     class="tab all"
     class:viewing={runtime.viewSceneId === ALL_VIEW}
-    title="Ver os sons de todas as cenas, por tipo: Música, Batalha, Ambiente e Efeitos"
+    title="Ver os sons de todas as cenas, por tipo: Música, Combate, Ambiente e Efeitos"
     onclick={() => viewScene(ALL_VIEW)}>♪ Todas</button
   >
 </nav>

@@ -10,7 +10,7 @@ export type Group = 'ambience' | 'music' | 'battle'
 export const GROUPS: { id: Group; label: string }[] = [
   { id: 'ambience', label: 'Ambiente' },
   { id: 'music', label: 'Música' },
-  { id: 'battle', label: 'Batalha' },
+  { id: 'battle', label: 'Combate' },
 ]
 
 export interface Track {
