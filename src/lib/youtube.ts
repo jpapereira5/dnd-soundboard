@@ -1,5 +1,5 @@
 import { FilePlayer, STATE, type MediaPlayer } from './files'
-import { ERR, isFile } from './folder.svelte'
+import { ERR, folder, folderKnown, hasFile, isFile } from './folder.svelte'
 import { FADE_MS, type Kind, type PlayerStatus } from './types'
 
 declare global {
@@ -38,6 +38,8 @@ export interface TrackPlayerOptions {
   /** Track or effect id, so the priming queue can ask what to load first. */
   id: string
   ytId: string
+  /** The same sound in the folder; used instead of the video while it can be read. */
+  file?: string
   kind: Kind
   loop: boolean
   shuffle: boolean
@@ -51,6 +53,8 @@ export interface TrackPlayerOptions {
   onTitle?: (title: string) => void
   /** Told whenever the track starts or stops counting as sounding (active and not fading out). */
   onActive?: (on: boolean) => void
+  /** Told which of the two sources is loading: a YouTube id or a file. */
+  onSource?: (source: string) => void
 }
 
 const FADE_STEP_MS = 40
@@ -318,7 +322,12 @@ export class TrackPlayer {
   shuffle: boolean
   endAt?: number
   readonly kind: Kind
-  readonly ytId: string
+  private ytId: string
+  private file?: string
+  /** What the voices were built from: ytId or file. Empty until that is known. */
+  private source = ''
+  /** The file was there but did not play; stay on YouTube until the folder changes. */
+  private fileFailed = false
   readonly id: string
   private host: HTMLElement
   /** Automatic reloads after a transient player error (code 5). */
@@ -336,6 +345,7 @@ export class TrackPlayer {
   private onStatus?: TrackPlayerOptions['onStatus']
   private onTitle?: TrackPlayerOptions['onTitle']
   private onActive?: TrackPlayerOptions['onActive']
+  private onSource?: TrackPlayerOptions['onSource']
 
   private announce() {
     this.onActive?.(this.active && !this.stopping)
@@ -344,6 +354,7 @@ export class TrackPlayer {
   constructor(host: HTMLElement, opts: TrackPlayerOptions) {
     this.id = opts.id
     this.ytId = opts.ytId
+    this.file = opts.file
     this.kind = opts.kind
     this.loop = opts.loop
     this.shuffle = opts.shuffle
@@ -353,6 +364,7 @@ export class TrackPlayer {
     this.onStatus = opts.onStatus
     this.onTitle = opts.onTitle
     this.onActive = opts.onActive
+    this.onSource = opts.onSource
     this.host = host
     this.createVoices()
   }
@@ -360,7 +372,51 @@ export class TrackPlayer {
   private createVoices() {
     const voiceCount = this.kind === 'video' && this.loop ? 2 : 1
     this.onStatus?.('loading')
-    for (let i = 0; i < voiceCount; i++) this.createVoice(this.host, i)
+    const voices = Array.from({ length: voiceCount }, () => new Voice((level) => 100 * this.gain * this.master * level))
+    this.voices = voices
+    this.source = ''
+    const build = () => {
+      if (this.destroyed || this.voices !== voices) return
+      this.source = this.wanted()
+      this.onSource?.(this.source)
+      voices.forEach((voice, i) => this.fillVoice(this.host, voice, i))
+    }
+    // With two sources, first see whether the folder can be read.
+    if (this.file) void folderKnown.then(build)
+    else build()
+  }
+
+  // ---------------------------------------------------------------------
+  // Two sources, one sound: the file while the folder has it, else YouTube
+  // ---------------------------------------------------------------------
+
+  private wanted(): string {
+    return this.file && !this.fileFailed && hasFile(this.file) ? this.file : this.ytId
+  }
+
+  /** Loads the other source if it is now the right one. Never while the sound plays: stopping calls it again. */
+  private refreshSource() {
+    if (this.destroyed || this.active || !this.source) return
+    // A folder that cannot be read right now says nothing about its files.
+    const removed = folder.status === 'ready' && isFile(this.source) && !hasFile(this.source)
+    if (removed || this.wanted() !== this.source) this.reload()
+  }
+
+  /** Files were added to the folder or taken from it. */
+  folderChanged() {
+    this.fileFailed = false
+    if (this.failed) this.reload()
+    else this.refreshSource()
+  }
+
+  /** The track's sources changed. False when they are of another sound, which needs a new player. */
+  adopt(ytId: string, kind: Kind, file?: string): boolean {
+    const mine = [this.ytId, this.file]
+    if (kind !== this.kind || !(mine.includes(ytId) || (file && mine.includes(file)))) return false
+    this.ytId = ytId
+    this.file = file
+    this.refreshSource()
+    return true
   }
 
   /**
@@ -390,11 +446,9 @@ export class TrackPlayer {
     this.createVoices()
   }
 
-  private createVoice(host: HTMLElement, index: number) {
-    const voice = new Voice((level) => 100 * this.gain * this.master * level)
-    this.voices.push(voice)
-    if (isFile(this.ytId)) {
-      voice.player = new FilePlayer(this.ytId, {
+  private fillVoice(host: HTMLElement, voice: Voice, index: number) {
+    if (isFile(this.source)) {
+      voice.player = new FilePlayer(this.source, {
         onReady: () => {
           // A file buffers by itself, with no silent run.
           voice.buffered = true
@@ -422,13 +476,13 @@ export class TrackPlayer {
       }
       if (this.kind === 'playlist') {
         playerVars.listType = 'playlist'
-        playerVars.list = this.ytId
+        playerVars.list = this.source
         playerVars.loop = this.loop ? 1 : 0
       }
       voice.player = new yt.Player(target, {
         width: '100%',
         height: '100%',
-        ...(this.kind === 'video' ? { videoId: this.ytId } : {}),
+        ...(this.kind === 'video' ? { videoId: this.source } : {}),
         playerVars,
         events: {
           onReady: () => this.handleReady(index),
@@ -511,6 +565,7 @@ export class TrackPlayer {
         this.announce()
         this.stopLoopWatch()
         this.onStatus?.('idle')
+        this.refreshSource()
       }
     }
   }
@@ -554,6 +609,11 @@ export class TrackPlayer {
       this.voices[0].player?.nextVideo?.()
       return
     }
+    if (isFile(this.source) && !isFile(this.ytId)) {
+      // The file is gone or broken, but the same sound is on YouTube: carry on from there.
+      this.fileFailed = true
+      return this.reload(this.loop && this.active && !this.stopping)
+    }
     if (this.reloadTimer !== null) return
     const now = performance.now()
     if (now - this.lastErrorAt > RELOAD_WINDOW_MS) this.reloads = 0
@@ -577,7 +637,8 @@ export class TrackPlayer {
       this.active = false
       this.pendingPlay = null
       this.failed = true
-      this.onStatus?.('error', ERROR_MESSAGES[code] ?? `erro ${code}`)
+      const nowhere = this.file && folder.status === 'ready' && (code === 100 || code === 101 || code === 150)
+      this.onStatus?.('error', nowhere ? 'não está na pasta nem no YouTube' : (ERROR_MESSAGES[code] ?? `erro ${code}`))
     }
     this.announce()
     if (retry) {
@@ -757,6 +818,7 @@ export class TrackPlayer {
       this.announce()
       current.pause()
       this.onStatus?.('idle')
+      this.refreshSource()
     })
   }
 

@@ -8,7 +8,7 @@
   let { track, sceneId }: { track: Track; sceneId: string } = $props()
 
   const status = $derived(runtime.status[track.id] ?? 'loading')
-  const source = $derived(track.kind === 'playlist' ? 'Playlist' : isFile(track.ytId) ? 'Ficheiro' : 'Vídeo')
+  const source = $derived(track.kind === 'playlist' ? 'Playlist' : isFile(runtime.source[track.id] ?? track.ytId) ? 'Ficheiro do PC' : 'YouTube')
   const nowTitle = $derived(runtime.titles[track.id] ?? '')
   const playing = $derived(isPlaying(track.id))
   /** A start began and the player is still buffering: the Play button reads Loading. */
@@ -23,7 +23,7 @@
       : status === 'loading'
         ? 'A carregar'
         : status === 'idle'
-          ? 'Armada, pronta a tocar'
+          ? `Armada, pronta a tocar · ${source}`
           : status === 'stopping'
             ? 'Em fade out'
             : track.kind === 'playlist'

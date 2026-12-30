@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Group, Scene } from '../lib/types'
   import { GROUPS } from '../lib/types'
-  import { runtime, moveTrackTo, toggleGroup, groupPlaying, addTrack } from '../lib/state.svelte'
+  import { runtime, moveTrackTo, toggleGroup, groupPlaying, addSound } from '../lib/state.svelte'
   import TrackCard from './TrackCard.svelte'
   import AddMediaForm from './AddMediaForm.svelte'
 
@@ -81,7 +81,7 @@
       <!-- Empty group: its add form sits in the row. More tracks go through the scene's Adicionar box. -->
       <AddMediaForm
         allowPlaylist
-        actions={[{ label: '+', onadd: (ytId, kind, title) => addTrack(scene.id, group, ytId, kind, title) }]}
+        actions={[{ label: '+', onadd: (ytId, kind, title) => addSound(scene.id, group, ytId, kind, title) }]}
       />
     {/if}
     {#each tracks as track, i (track.id)}

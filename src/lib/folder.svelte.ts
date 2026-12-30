@@ -29,6 +29,8 @@ export const folder = $state({
 
 let handle: Folder | null = null
 let handles = new Map<string, FileSystemFileHandle>()
+/** From the folder's own list, faixas.md: name of a file (see nameKey) -> YouTube video it came from. */
+let videos = new Map<string, string>()
 let onChange: () => void = () => {}
 
 /** Told when files may have become available, so players that failed can try again. */
@@ -50,6 +52,57 @@ export function fileTitle(ytId: string): string {
   return ytId.slice(ytId.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '')
 }
 
+/** A name as it can be compared: no folder, extension or characters Windows refuses in file names. */
+function nameKey(name: string): string {
+  const base = name.normalize('NFC').replace(AUDIO, '')
+  return base.slice(base.lastIndexOf('/') + 1).replace(/[\\:*?"<>|`]/g, '').replace(/\s+/g, ' ').trim().toLowerCase()
+}
+
+/** Where a file is now: at its path, or in another subfolder if it was moved and the name is still unique. */
+function locate(id: string): string | undefined {
+  if (handles.has(id)) return id
+  const key = nameKey(id)
+  const found = [...handles.keys()].filter((path) => nameKey(path) === key)
+  return found.length === 1 ? found[0] : undefined
+}
+
+export function hasFile(id: string): boolean {
+  return folder.status === 'ready' && locate(id) !== undefined
+}
+
+export function sameFile(a: string, b: string): boolean {
+  return a === b || (locate(a) !== undefined && locate(a) === locate(b))
+}
+
+/** The YouTube video a file came from, if faixas.md says so. */
+export function videoOf(file: string): string | undefined {
+  return videos.get(nameKey(file))
+}
+
+/** The file that holds a YouTube video, if faixas.md says so and the file is there. */
+export function fileOf(video: string): string | undefined {
+  return folder.files.find((file) => videoOf(file) === video)
+}
+
+/**
+ * faixas.md, at the top of the folder, is a list kept by hand: table rows
+ * whose first cell is a file name and that have a YouTube link in them.
+ */
+async function readVideos(dir: Folder): Promise<Map<string, string>> {
+  const out = new Map<string, string>()
+  try {
+    const text = await (await (await dir.getFileHandle('faixas.md')).getFile()).text()
+    for (const line of text.split('\n')) {
+      const name = nameKey(line.match(/^\s*\|([^|]+)\|/)?.[1] ?? '')
+      const video = line.match(/(?:[?&]v=|youtu\.be\/)([\w-]{11})(?![\w-])/)?.[1]
+      if (name && video) out.set(name, video)
+    }
+  } catch {
+    /* no list: files and videos are just not paired */
+  }
+  return out
+}
+
 async function list(dir: Folder, base: string, out: Map<string, FileSystemFileHandle>) {
   for await (const entry of dir.values()) {
     // macOS and Windows may spell the same accent differently; the session must not.
@@ -63,7 +116,8 @@ async function list(dir: Folder, base: string, out: Map<string, FileSystemFileHa
 /** Reads the folder again. Runs on open and whenever the window gets the focus back. */
 async function scan() {
   if (!handle) return
-  const before = `${folder.status}|${folder.files.join('|')}`
+  const state = () => [folder.status, ...folder.files, ...[...videos].flat()].join('|')
+  const before = state()
   if ((await handle.queryPermission({ mode: 'read' })) !== 'granted') {
     folder.status = 'locked'
     return
@@ -71,13 +125,14 @@ async function scan() {
   try {
     const found = new Map<string, FileSystemFileHandle>()
     await list(handle, PREFIX, found)
+    videos = await readVideos(handle)
     handles = found
     folder.files = [...found.keys()].sort((a, b) => a.localeCompare(b, 'pt', { numeric: true }))
     folder.status = 'ready'
   } catch {
     folder.status = 'gone'
   }
-  if (folder.status === 'ready' && before !== `ready|${folder.files.join('|')}`) onChange()
+  if (folder.status === 'ready' && before !== state()) onChange()
 }
 
 /** The header button: allow the known folder again, or choose one. Needs a click. */
@@ -105,12 +160,12 @@ export const ERR = { MISSING: 900, UNREADABLE: 901, LOCKED: 902, NO_FOLDER: 903,
 
 /** The file behind a track id, or the error code that says why not. */
 export async function readFile(ytId: string): Promise<File | number> {
-  await restored
+  await folderKnown
   if (folder.status === 'unsupported') return ERR.UNSUPPORTED
   if (folder.status === 'none' || folder.status === 'gone') return ERR.NO_FOLDER
   if (folder.status === 'locked') return ERR.LOCKED
   try {
-    return (await handles.get(ytId)?.getFile()) ?? ERR.MISSING
+    return (await handles.get(locate(ytId) ?? '')?.getFile()) ?? ERR.MISSING
   } catch (e) {
     return (e as Error).name === 'NotAllowedError' ? ERR.LOCKED : ERR.MISSING
   }
@@ -142,5 +197,6 @@ async function restore() {
   await scan()
   keepPageOffline().catch(() => {})
 }
-const restored = restore().catch(() => {})
+/** Settles once the folder chosen before, if any, was looked at. */
+export const folderKnown = restore().catch(() => {})
 window.addEventListener('focus', () => void scan().catch(() => {}))

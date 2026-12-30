@@ -17,6 +17,8 @@ export interface Track {
   id: string
   /** YouTube video or playlist id, or "pasta/<path>" for a file of the sound folder (see folder.svelte.ts). */
   ytId: string
+  /** The same sound as a file of the folder, when `ytId` is its YouTube video. Preferred while it can be read. */
+  file?: string
   kind: Kind
   title: string
   /** 0..100 */
@@ -36,6 +38,8 @@ export interface Track {
 export interface Sfx {
   id: string
   ytId: string
+  /** As in Track. */
+  file?: string
   title: string
   /** 0..100 */
   volume: number

@@ -18,6 +18,12 @@
       <button class="icon" title="Fechar" onclick={() => forgetRemoved(item.id)}>✕</button>
     </div>
   {/each}
+  {#if runtime.notice}
+    <div class="toast notice">
+      <span class="text">{runtime.notice}</span>
+      <button class="icon" title="Fechar" onclick={() => (runtime.notice = '')}>✕</button>
+    </div>
+  {/if}
 </div>
 
 <style>

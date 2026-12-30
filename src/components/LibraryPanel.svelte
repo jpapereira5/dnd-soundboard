@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Group, Kind, Scene } from '../lib/types'
   import { LOOSE_ID, LOOSE_NAME } from '../lib/types'
-  import { session, realScenes, runtime, viewScene, moveToScene, addTrack, addSfx, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
+  import { session, realScenes, runtime, viewScene, moveToScene, addSound, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
   import { gridIndex } from '../lib/dnd'
   import TrackCard from './TrackCard.svelte'
   import SfxCard from './SfxCard.svelte'
@@ -103,7 +103,7 @@
   const adder = (label: string, group: Group) => ({
     label,
     onadd: (ytId: string, kind: Kind, title: string) => {
-      addTrack(addId, group, ytId, kind, title)
+      addSound(addId, group, ytId, kind, title)
       adding = false
     },
   })
@@ -114,8 +114,8 @@
     {
       label: '+ Efeito',
       videoOnly: true,
-      onadd: (ytId: string, _kind: Kind, title: string) => {
-        addSfx(addId, ytId, title)
+      onadd: (ytId: string, kind: Kind, title: string) => {
+        addSound(addId, 'sfx', ytId, kind, title)
         adding = false
       },
     },

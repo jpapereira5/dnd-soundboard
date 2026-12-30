@@ -2,7 +2,7 @@ import { untrack } from 'svelte'
 import type { Group, Kind, PlayerStatus, Scene, Session, Sfx, Track } from './types'
 import { FADE_MS, GROUPS, LOOSE_ID, LOOSE_NAME, uid } from './types'
 import { TrackPlayer, setPrimePriority } from './youtube'
-import { onFolderChange } from './folder.svelte'
+import { fileOf, isFile, onFolderChange, sameFile, videoOf } from './folder.svelte'
 import { sessionFromLink, sessionFromUrl, writeLink, currentLink } from './sync'
 import { publishLink, fetchLatestLink, PUBLISH_ENABLED, READ_ENABLED } from './publish'
 
@@ -44,6 +44,7 @@ function normalize(data: unknown): Session {
       .map((s) => ({
         id: s.id ?? uid(),
         ytId: s.ytId!,
+        ...fileField(s.file),
         title: s.title ?? '',
         volume: clamp(s.volume ?? 100),
       }))
@@ -55,6 +56,7 @@ function normalize(data: unknown): Session {
       .map((t) => ({
         id: t.id ?? uid(),
         ytId: t.ytId!,
+        ...fileField(t.file),
         kind: t.kind === 'playlist' ? 'playlist' : 'video',
         title: t.title ?? '',
         volume: clamp(t.volume ?? 70),
@@ -78,6 +80,10 @@ function normalize(data: unknown): Session {
     ambienceMaster: clamp(d.ambienceMaster ?? 100),
     savedAt: Number(d.savedAt) || 0,
   }
+}
+
+function fileField(file: unknown): { file?: string } {
+  return typeof file === 'string' && isFile(file) ? { file } : {}
 }
 
 function clamp(v: number): number {
@@ -142,6 +148,10 @@ export const runtime = $state({
   live: {} as Record<string, boolean>,
   errors: {} as Record<string, string>,
   titles: {} as Record<string, string>,
+  /** Which source each sound plays from: a YouTube id or a file. */
+  source: {} as Record<string, string>,
+  /** A short message at the bottom of the page, gone after a few seconds. */
+  notice: '',
   showHelp: false,
   showLink: false,
   /** What the link this page was opened with contained, relative to the local copy. */
@@ -156,9 +166,9 @@ export const runtime = $state({
   removed: [] as Removed[],
 })
 
-/** JSON of the session without savedAt: what counts as a real change. */
+/** JSON of the session without savedAt, fields always in the same order: what counts as a real change. */
 function contentOf(s: Session): string {
-  const { savedAt: _ignored, ...rest } = s
+  const { savedAt: _ignored, ...rest } = normalize(s)
   return JSON.stringify(rest)
 }
 
@@ -254,6 +264,7 @@ function adoptRemote(data: Session) {
   } finally {
     applyingRemote = false
   }
+  linkSources()
   runtime.conflict = null
   markSynced(data.savedAt)
   runtime.cloud.status = 'updated'
@@ -367,7 +378,10 @@ window.addEventListener('online', () => {
   void syncNow()
   recoverPlayers()
 })
-onFolderChange(recoverPlayers)
+onFolderChange(() => {
+  linkSources()
+  players.forEach((player) => player.folderChanged())
+})
 
 // ---------------------------------------------------------------------------
 // Player registry (plain Map, not reactive on purpose)
@@ -380,6 +394,7 @@ const pendingPlays = new Map<string, number>()
 
 export interface RegisterOptions {
   ytId: string
+  file?: string
   kind: Kind
   loop: boolean
   shuffle: boolean
@@ -394,6 +409,7 @@ export function registerPlayer(id: string, host: HTMLElement, opts: RegisterOpti
   const player = new TrackPlayer(host, {
     id,
     ytId: opts.ytId,
+    file: opts.file,
     kind: opts.kind,
     loop: opts.loop,
     shuffle: opts.shuffle,
@@ -409,6 +425,7 @@ export function registerPlayer(id: string, host: HTMLElement, opts: RegisterOpti
       if (on) runtime.live[id] = true
       else delete runtime.live[id]
     },
+    onSource: (source) => (runtime.source[id] = source),
     onTitle: (title) => {
       runtime.titles[id] = title
       const track = findTrack(id)
@@ -435,6 +452,7 @@ export function unregisterPlayer(id: string) {
   delete runtime.status[id]
   delete runtime.live[id]
   delete runtime.titles[id]
+  delete runtime.source[id]
   delete runtime.errors[id]
 }
 
@@ -743,25 +761,108 @@ export function moveSceneTo(sceneId: string, target: number) {
   session.scenes.splice(target, 0, scene)
 }
 
+// ---------------------------------------------------------------------------
+// One sound, two sources: a file of the folder and a YouTube video
+// ---------------------------------------------------------------------------
+
+/** Both sources of a sound, when the folder's list pairs them. YouTube goes in ytId, so it plays anywhere. */
+function sourcesOf(ytId: string, kind: Kind = 'video', file?: string): { ytId: string; file?: string } {
+  if (kind === 'playlist') return { ytId }
+  if (isFile(ytId)) {
+    const video = videoOf(ytId)
+    return video ? { ytId: video, file: ytId } : { ytId }
+  }
+  const found = file ?? fileOf(ytId)
+  return found ? { ytId, file: found } : { ytId }
+}
+
+/**
+ * Gives every sound its other source, once the folder is known. Players
+ * keep going. It says nothing new about the session, so it does not count
+ * as an edit: opening a page must not make it look newer than the Drive's.
+ */
+function linkSources() {
+  const clean = contentOf(session) === lastContent
+  const synced = JSON.stringify(session.scenes) === syncedScenes
+  let changed = false
+  for (const scene of session.scenes) {
+    for (const sound of [...scene.tracks, ...scene.sfx]) {
+      const { ytId, file } = sourcesOf(sound.ytId, (sound as Partial<Track>).kind, sound.file)
+      if (ytId === sound.ytId && file === sound.file) continue
+      sound.ytId = ytId
+      sound.file = file
+      changed = true
+    }
+  }
+  if (!changed) return
+  if (clean) lastContent = contentOf(session)
+  if (synced) syncedScenes = JSON.stringify(session.scenes)
+}
+
+type Sources = { ytId: string; file?: string }
+function sameSound(a: Sources, b: Sources): boolean {
+  if (a.ytId === b.ytId) return true
+  const [fa, fb] = [a, b].map((s) => s.file ?? (isFile(s.ytId) ? s.ytId : undefined))
+  return !!fa && !!fb && sameFile(fa, fb)
+}
+
+let noticeTimer = 0
+function notify(text: string) {
+  runtime.notice = text
+  clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => (runtime.notice = ''), 6000)
+}
+
+/**
+ * What the add boxes call. The same sound is not added twice, whichever
+ * source it comes from: one already in the scene stays as it is, and so
+ * does any one when adding to no scene. One without a scene moves into the
+ * scene asked for. Different scenes can each have their own; so can a track
+ * and an effect, which play differently.
+ */
+export function addSound(sceneId: string, section: Group | 'sfx', ytId: string, kind: Kind, title = '') {
+  const wanted = sourcesOf(ytId, kind)
+  const listOf = (s: Scene): (Track | Sfx)[] => (section === 'sfx' ? s.sfx : s.tracks)
+  const places = [sceneId, ...(sceneId === LOOSE_ID ? realScenes().map((s) => s.id) : [LOOSE_ID])]
+  for (const place of places) {
+    const scene = session.scenes.find((s) => s.id === place)
+    const found = scene && listOf(scene).find((s) => sameSound(s, wanted))
+    if (!scene || !found) continue
+    const name = found.title || runtime.titles[found.id] || 'Esse som'
+    if (place === LOOSE_ID && sceneId !== LOOSE_ID) {
+      moveToScene(found.id, sceneId)
+      if (section !== 'sfx') moveTrackTo(sceneId, found.id, section, Infinity)
+      notify(`«${name}» já existia sem cena: passou para ${sceneOfId(found.id)?.name}`)
+      return
+    }
+    const where = 'group' in found ? GROUPS.find((g) => g.id === found.group)!.label : 'Efeitos'
+    notify(`«${name}» já está em ${place === LOOSE_ID ? '' : `${scene.name}, `}${where}`)
+    return
+  }
+  if (section === 'sfx') addSfx(sceneId, ytId, title)
+  else addTrack(sceneId, section, ytId, kind, title)
+}
+
 export function addTrack(
   sceneId: string,
   group: Group,
   ytId: string,
   kind: Kind,
   title = '',
-  extra: Partial<Pick<Track, 'volume' | 'shuffle' | 'endAt' | 'fade'>> = {},
+  extra: Partial<Pick<Track, 'file' | 'volume' | 'shuffle' | 'endAt' | 'fade'>> = {},
 ): Track | null {
   const scene = sceneFor(sceneId)
   if (!scene) return null
+  const { file, ...settings } = extra
   const track: Track = {
     id: uid(),
-    ytId,
+    ...sourcesOf(ytId, kind, file),
     kind,
     title,
     volume: 70,
     shuffle: false,
     group,
-    ...extra,
+    ...settings,
   }
   scene.tracks.push(track)
   return track
@@ -774,6 +875,7 @@ export function addTrack(
 /** What a copied track or effect carries: everything but its id and group. */
 export interface Clip {
   ytId: string
+  file?: string
   kind: Kind
   title: string
   volume: number
@@ -785,6 +887,7 @@ export interface Clip {
 export function copyTrack(track: Track) {
   runtime.clipboard = {
     ytId: track.ytId,
+    file: track.file,
     kind: track.kind,
     title: track.title || runtime.titles[track.id] || '',
     volume: track.volume,
@@ -795,21 +898,21 @@ export function copyTrack(track: Track) {
 }
 
 export function copySfx(sfx: Sfx) {
-  runtime.clipboard = { ytId: sfx.ytId, kind: 'video', title: sfx.title || runtime.titles[sfx.id] || '', volume: sfx.volume, shuffle: false }
+  runtime.clipboard = { ytId: sfx.ytId, file: sfx.file, kind: 'video', title: sfx.title || runtime.titles[sfx.id] || '', volume: sfx.volume, shuffle: false }
 }
 
 /** Pastes the clipboard as a new track of `group` in the scene. The clipboard stays, for more scenes. */
 export function pasteAsTrack(sceneId: string, group: Group) {
   const c = runtime.clipboard
   if (!c) return
-  addTrack(sceneId, group, c.ytId, c.kind, c.title, { volume: c.volume, shuffle: c.shuffle, endAt: c.endAt, fade: c.fade })
+  addTrack(sceneId, group, c.ytId, c.kind, c.title, { file: c.file, volume: c.volume, shuffle: c.shuffle, endAt: c.endAt, fade: c.fade })
 }
 
 /** Pastes the clipboard as a new effect. Only videos: effects do not loop playlists. */
 export function pasteAsSfx(sceneId: string) {
   const c = runtime.clipboard
   if (!c || c.kind !== 'video') return
-  addSfx(sceneId, c.ytId, c.title, c.volume)
+  addSfx(sceneId, c.ytId, c.title, c.volume, c.file)
 }
 
 export function clearClipboard() {
@@ -844,7 +947,7 @@ export function moveTrackTo(sceneId: string, trackId: string, group: Group, targ
 export function trackToSfx(sceneId: string, trackId: string, target: number) {
   const track = session.scenes.find((s) => s.id === sceneId)?.tracks.find((t) => t.id === trackId)
   if (!track || track.kind !== 'video') return
-  const sfx = addSfx(sceneId, track.ytId, track.title, track.volume)
+  const sfx = addSfx(sceneId, track.ytId, track.title, track.volume, track.file)
   if (sfx) moveSfxTo(sceneId, sfx.id, target)
   const scene = session.scenes.find((s) => s.id === sceneId)
   if (scene) scene.tracks = scene.tracks.filter((t) => t.id !== trackId)
@@ -864,7 +967,7 @@ export function moveSfxTo(sceneId: string, sfxId: string, target: number) {
 export function sfxToTrack(sceneId: string, sfxId: string, group: Group, target: number) {
   const sfx = session.scenes.find((s) => s.id === sceneId)?.sfx.find((s) => s.id === sfxId)
   if (!sfx) return
-  const track = addTrack(sceneId, group, sfx.ytId, 'video', sfx.title, { volume: sfx.volume })
+  const track = addTrack(sceneId, group, sfx.ytId, 'video', sfx.title, { file: sfx.file, volume: sfx.volume })
   if (track) moveTrackTo(sceneId, track.id, group, target)
   const scene = session.scenes.find((s) => s.id === sceneId)
   if (scene) scene.sfx = scene.sfx.filter((s) => s.id !== sfxId)
@@ -929,10 +1032,10 @@ export function undoRemove(id: string) {
   if (!replaced) playTrack(back)
 }
 
-export function addSfx(sceneId: string, ytId: string, title = '', volume = 100): Sfx | null {
+export function addSfx(sceneId: string, ytId: string, title = '', volume = 100, file?: string): Sfx | null {
   const scene = sceneFor(sceneId)
   if (!scene) return null
-  const sfx: Sfx = { id: uid(), ytId, title, volume }
+  const sfx: Sfx = { id: uid(), ...sourcesOf(ytId, 'video', file), title, volume }
   scene.sfx.push(sfx)
   return sfx
 }
@@ -990,6 +1093,7 @@ export async function importSession(file: File) {
   stopAll(true)
   data.savedAt = Date.now()
   applySession(data)
+  linkSources()
 }
 
 // ---------------------------------------------------------------------------

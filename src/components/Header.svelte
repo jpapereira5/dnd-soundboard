@@ -140,6 +140,7 @@
       <li>O campo <kbd>fim</kbd> de cada vídeo corta a faixa mais cedo: escreve <kbd>1:30</kbd> e ela volta ao início nesse ponto, com o mesmo fade. Vazio toca até ao fim.</li>
       <li><kbd>Q</kbd>–<kbd>P</kbd>, <kbd>A</kbd>–<kbd>L</kbd>, <kbd>Z</kbd>–<kbd>M</kbd> disparam os efeitos da cena que está no ecrã, pela ordem em que estão.</li>
       <li>Além do YouTube, uma faixa ou um efeito pode ser um ficheiro teu. O botão <kbd>Pasta</kbd> escolhe a pasta uma vez em cada computador, e os ficheiros aparecem na lista <kbd>Ficheiro…</kbd> ao adicionar. Nada é enviado nem fica público. Uma pasta da Drive serve, com a app da Drive aberta e a pasta marcada como disponível offline. A partir daí a página abre e os ficheiros tocam sem internet. Só no Chrome e no Edge, em computador.</li>
+      <li>O mesmo som pode estar no PC e no YouTube: a página usa o ficheiro do PC e, se ele faltar, passa para o YouTube, com o mesmo volume e definições. Sabe que são o mesmo pela lista <kbd>faixas.md</kbd> da tua pasta. Ao adicionar, não repete um som que já lá esteja e diz-te onde está. Um som que não esteja em lado nenhum fica no seu lugar, a vermelho, e volta sozinho quando o ficheiro voltar.</li>
       <li>Remover uma faixa ou um efeito pode desfazer-se durante 8 segundos, no aviso que aparece em baixo.</li>
       <li><kbd>Esc</kbd> ou <kbd>0</kbd> fazem fade out a tudo.</li>
       <li>O browser só deixa tocar som depois de um clique na página. Se uma cena não arrancar, clica em qualquer lado e tenta de novo.</li>

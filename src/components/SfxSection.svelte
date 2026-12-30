@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Scene } from '../lib/types'
-  import { addSfx, moveSfxTo } from '../lib/state.svelte'
+  import { addSound, moveSfxTo } from '../lib/state.svelte'
   import { SFX_KEYS } from '../lib/hotkeys'
   import { gridIndex } from '../lib/dnd'
   import AddMediaForm from './AddMediaForm.svelte'
@@ -54,7 +54,7 @@
     <h3>Efeitos</h3>
     <div class="content">
       {#if scene.sfx.length === 0}
-        <AddMediaForm actions={[{ label: '+', videoOnly: true, onadd: (ytId, _kind, title) => addSfx(scene.id, ytId, title) }]} />
+        <AddMediaForm actions={[{ label: '+', videoOnly: true, onadd: (ytId, kind, title) => addSound(scene.id, 'sfx', ytId, kind, title) }]} />
       {:else}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="grid" ondragover={onDragOver} ondrop={onDrop} ondragleave={onDragLeave}>

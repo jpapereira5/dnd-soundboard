@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Scene } from '../lib/types'
-  import { runtime, activateScene, fadeOutScene, removeScene, addTrack, addSfx, pasteAsTrack, pasteAsSfx, clearClipboard, sceneState, sceneStopping } from '../lib/state.svelte'
+  import { runtime, activateScene, fadeOutScene, removeScene, addSound, pasteAsTrack, pasteAsSfx, clearClipboard, sceneState, sceneStopping } from '../lib/state.svelte'
   import type { Group } from '../lib/types'
   import TrackSection from './TrackSection.svelte'
   import SfxSection from './SfxSection.svelte'
@@ -26,7 +26,7 @@
   const adder = (label: string, group: Group) => ({
     label,
     onadd: (ytId: string, kind: 'video' | 'playlist', title: string) => {
-      addTrack(scene.id, group, ytId, kind, title)
+      addSound(scene.id, group, ytId, kind, title)
       adding = false
     },
   })
@@ -37,8 +37,8 @@
     {
       label: '+ Efeito',
       videoOnly: true,
-      onadd: (ytId: string, _kind: 'video' | 'playlist', title: string) => {
-        addSfx(scene.id, ytId, title)
+      onadd: (ytId: string, kind: 'video' | 'playlist', title: string) => {
+        addSound(scene.id, 'sfx', ytId, kind, title)
         adding = false
       },
     },
