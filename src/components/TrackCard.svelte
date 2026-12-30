@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Track } from '../lib/types'
-  import { runtime, isPlaying, playTrack, stopTrack, removeTrack, applyTrackSettings, nextInPlaylist, retryPlayer, copyTrack, replaceSound } from '../lib/state.svelte'
+  import { runtime, isPlaying, playTrack, stopTrack, removeTrack, applyTrackSettings, nextInPlaylist, retryPlayer, copyTrack, replaceSound, fileName } from '../lib/state.svelte'
   import { formatTime, parseTime } from '../lib/time'
   import { mediaUrl, copyText } from '../lib/url'
   import { isFile } from '../lib/folder.svelte'
@@ -11,6 +11,8 @@
   const status = $derived(runtime.status[track.id] ?? 'loading')
   const source = $derived(track.kind === 'playlist' ? 'Playlist' : isFile(runtime.source[track.id] ?? track.ytId) ? 'Ficheiro do PC' : 'YouTube')
   const nowTitle = $derived(runtime.titles[track.id] ?? '')
+  /** The name comes from the folder, so it is changed there. */
+  const named = $derived(fileName(track) !== undefined)
   const playing = $derived(isPlaying(track.id))
   /** A start began and the player is still buffering: the Play button reads Loading. */
   const loading = $derived(status === 'loading' && !!runtime.live[track.id])
@@ -72,6 +74,8 @@
     class="title"
     type="text"
     bind:value={track.title}
+    readonly={named}
+    title={named ? 'O nome é o do ficheiro na pasta: para o mudar, muda o nome do ficheiro' : undefined}
     placeholder={nowTitle || source}
   />
   {#if status === 'error' && swapping}

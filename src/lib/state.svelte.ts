@@ -780,8 +780,14 @@ function sourcesOf(ytId: string, kind: Kind = 'video', file?: string): { ytId: s
   return found ? { ytId, file: found } : { ytId }
 }
 
+/** The name of the sound's file, while the folder has it: the board shows the folder's names. */
+export function fileName(sound: { ytId: string; file?: string }): string | undefined {
+  const file = sound.file ?? sound.ytId
+  return isFile(file) && hasFile(file) ? fileTitle(locate(file)!) : undefined
+}
+
 /**
- * Gives every sound its other source, once the folder is known. Players
+ * Gives every sound its other source and its file's name, once the folder is known. Players
  * keep going. It says nothing new about the session, so it does not count
  * as an edit: opening a page must not make it look newer than the Drive's.
  */
@@ -792,9 +798,11 @@ function linkSources() {
   for (const scene of session.scenes) {
     for (const sound of [...scene.tracks, ...scene.sfx]) {
       const { ytId, file } = sourcesOf(sound.ytId, (sound as Partial<Track>).kind, sound.file)
-      if (ytId === sound.ytId && file === sound.file) continue
+      const title = fileName({ ytId, file }) ?? sound.title
+      if (ytId === sound.ytId && file === sound.file && title === sound.title) continue
       sound.ytId = ytId
       sound.file = file
+      sound.title = title
       changed = true
     }
   }
@@ -926,6 +934,7 @@ export function replaceSound(id: string, ytId: string, kind: Kind): boolean {
   }
   target.ytId = sources.ytId
   target.file = sources.file
+  target.title = fileName(target) ?? target.title
   if (track) track.kind = kind
   return true
 }
@@ -951,6 +960,7 @@ export function addTrack(
     group,
     ...settings,
   }
+  track.title = fileName(track) ?? title
   scene.tracks.push(track)
   return track
 }
@@ -1124,6 +1134,7 @@ export function addSfx(sceneId: string, ytId: string, title = '', volume = 100, 
   const scene = sceneFor(sceneId)
   if (!scene) return null
   const sfx: Sfx = { id: uid(), ...sourcesOf(ytId, 'video', file), title, volume }
+  sfx.title = fileName(sfx) ?? title
   scene.sfx.push(sfx)
   return sfx
 }

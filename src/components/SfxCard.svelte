@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import type { Sfx } from '../lib/types'
-  import { runtime, playSfx, removeSfx, applySfxVolume, retryPlayer, copySfx, replaceSound } from '../lib/state.svelte'
+  import { runtime, playSfx, removeSfx, applySfxVolume, retryPlayer, copySfx, replaceSound, fileName } from '../lib/state.svelte'
   import { mediaUrl, copyText } from '../lib/url'
   import AddMediaForm from './AddMediaForm.svelte'
 
@@ -11,6 +11,8 @@
   let { sfx, sceneId, hotkey = '', grip }: { sfx: Sfx; sceneId: string; hotkey?: string; grip?: Snippet } = $props()
 
   const status = $derived(runtime.status[sfx.id] ?? 'idle')
+  /** The name comes from the folder, so it is changed there. */
+  const named = $derived(fileName(sfx) !== undefined)
 
   /** As in TrackCard: an effect that cannot play can be given another file or link. */
   let swapping = $state(false)
@@ -45,7 +47,7 @@
     {/if}
     <div class="row">
       {@render grip?.()}
-      <input class="name" type="text" bind:value={sfx.title} placeholder="Nome" />
+      <input class="name" type="text" bind:value={sfx.title} placeholder="Nome" readonly={named} title={named ? 'O nome é o do ficheiro na pasta: para o mudar, muda o nome do ficheiro' : undefined} />
       <button class="icon" title="Copiar: o link fica na área de transferência e o efeito pronto a colar noutra cena" onclick={copy}>{linkCopied ? '✓' : '⧉'}</button>
       <button class="icon danger" title="Remover efeito" onclick={() => removeSfx(sceneId, sfx.id)}>✕</button>
     </div>
