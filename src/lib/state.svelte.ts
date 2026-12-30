@@ -160,6 +160,8 @@ export const runtime = $state({
   source: {} as Record<string, string>,
   /** A short message at the bottom of the page, gone after a few seconds. */
   notice: '',
+  /** Volumes before they were made even, by track id, while that can be undone. */
+  evened: null as Map<string, number> | null,
   showHelp: false,
   showLink: false,
   /** What the link this page was opened with contained, relative to the local copy. */
@@ -991,7 +993,7 @@ export function addTrack(
     ...sourcesOf(ytId, kind, file),
     kind,
     title,
-    volume: 70,
+    volume: TRACK_VOLUME,
     shuffle: false,
     group,
     ...settings,
@@ -1201,6 +1203,40 @@ export function shareSettings<T extends Track | Sfx>(from: T, to: T[], ...keys: 
     else applySfxVolume(sound)
   }
 }
+
+/** The volume tracks start with, and the one evenVolumes goes back to. */
+export const TRACK_VOLUME = 70
+/** Music and battle tracks that play from a file: those files are kept at one loudness, YouTube is not. */
+const evenable = () => session.scenes.flatMap((s) => s.tracks).filter((t) => t.group !== 'ambience' && hasFile(t.file ?? t.ytId))
+export const canEven = () => evenable().some((t) => t.volume !== TRACK_VOLUME)
+
+let evenedTimer = 0
+/** Same slider for every track whose file is levelled, so that they also sound the same. */
+export function evenVolumes() {
+  const before = new Map<string, number>()
+  for (const track of evenable()) {
+    if (track.volume === TRACK_VOLUME) continue
+    before.set(track.id, track.volume)
+    track.volume = TRACK_VOLUME
+    applyTrackSettings(track)
+  }
+  if (!before.size) return
+  runtime.evened = before
+  clearTimeout(evenedTimer)
+  evenedTimer = window.setTimeout(() => (runtime.evened = null), EVENED_MS)
+}
+/** Tracks changed by hand since then keep what they were given. */
+export function undoEven() {
+  for (const track of session.scenes.flatMap((s) => s.tracks)) {
+    const volume = runtime.evened?.get(track.id)
+    if (volume === undefined || track.volume !== TRACK_VOLUME) continue
+    track.volume = volume
+    applyTrackSettings(track)
+  }
+  runtime.evened = null
+}
+/** Long enough to hear a few tracks before deciding. */
+const EVENED_MS = 60_000
 
 /** How long a removal can be undone. Longer than a fade, so the sound leaves before its player does. */
 const UNDO_MS = 8000

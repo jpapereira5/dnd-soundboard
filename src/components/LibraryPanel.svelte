@@ -2,7 +2,7 @@
   import { tick } from 'svelte'
   import type { Group, Kind, Sfx, Track } from '../lib/types'
   import { LOOSE_ID, LOOSE_NAME } from '../lib/types'
-  import { session, realScenes, runtime, viewScene, listSounds, addToScene, takeFromScene, addSound, addFolder, missingFiles, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack, allTags, setTag } from '../lib/state.svelte'
+  import { session, realScenes, runtime, viewScene, listSounds, addToScene, takeFromScene, addSound, addFolder, missingFiles, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack, allTags, setTag, canEven, evenVolumes, TRACK_VOLUME } from '../lib/state.svelte'
   import type { Listed } from '../lib/state.svelte'
   import { gridIndex } from '../lib/dnd'
   import TrackCard from './TrackCard.svelte'
@@ -216,6 +216,12 @@
   <div class="row head">
     <h2>Todas as faixas</h2>
     <span class="muted">Todos os sons, por tipo. Clica no nome da cena para escolher as cenas do som; arrasta a pega ⠿ para reordenar ou mudar de secção.</span>
+    <button
+      class="even"
+      disabled={!canEven()}
+      title="Põe a {TRACK_VOLUME} o volume das faixas de Música e Combate que têm ficheiro na pasta, em todas as cenas"
+      onclick={evenVolumes}>Igualar volumes</button
+    >
   </div>
 
   <div class="row filter" bind:this={filterBar}>
@@ -324,6 +330,9 @@
   h2 {
     margin: 0;
     font-size: 1.2rem;
+  }
+  .even {
+    margin-left: auto;
   }
   /* Under the header, which also stays, and over the rows but not over their lists. */
   .filter {
