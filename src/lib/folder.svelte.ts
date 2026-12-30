@@ -26,6 +26,8 @@ export const folder = $state({
   name: '',
   /** Track ids of the audio files, sorted. */
   files: [] as string[],
+  /** Every tag written in faixas.md, to be offered for any sound. */
+  tags: [] as string[],
 })
 
 let handle: Folder | null = null
@@ -135,6 +137,7 @@ async function readList(dir: Folder) {
   }
   videos = out
   tags = tagged
+  folder.tags = [...new Set([...tagged.values()].flat())]
 }
 
 async function list(dir: Folder, base: string, out: Map<string, FileSystemFileHandle>) {

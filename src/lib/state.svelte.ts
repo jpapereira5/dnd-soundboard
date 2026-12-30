@@ -844,7 +844,7 @@ export function usedTags(): string[] {
   return [...used].sort((a, b) => a.localeCompare(b, 'pt'))
 }
 export function allTags(): string[] {
-  return [...new Set([...TAGS, ...usedTags()])].sort((a, b) => a.localeCompare(b, 'pt'))
+  return [...new Set([...TAGS, ...folder.tags, ...usedTags()])].sort((a, b) => a.localeCompare(b, 'pt'))
 }
 
 /** Tags belong to the sound, so every copy of it gets them, in any scene or section. */
