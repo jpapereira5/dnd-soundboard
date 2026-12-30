@@ -339,9 +339,12 @@
   .grip:active {
     cursor: grabbing;
   }
-  /* The scene a sound belongs to; a button, since it opens that scene. */
+  /* The scene a sound belongs to; a button, since it opens that scene. The
+     width is set, not only the basis: the menu of a loose sound would grow to
+     its longest scene name and push its row out of line. */
   .scene-chip {
-    flex: 0 0 8rem;
+    flex: 0 0 auto;
+    width: 8rem;
     padding: 0.3rem 0.5rem;
     font-size: 0.85rem;
     color: var(--muted);
@@ -400,6 +403,8 @@
   }
   .effect .scene-chip {
     flex: 0 1 auto;
+    width: auto;
+    max-width: 8rem;
   }
   /* Too narrow for a card on one line: let its controls wrap. */
   @media (max-width: 1240px) {
@@ -416,6 +421,8 @@
     }
     .scene-chip {
       flex: 0 1 auto;
+      width: auto;
+      max-width: 100%;
     }
   }
 </style>
