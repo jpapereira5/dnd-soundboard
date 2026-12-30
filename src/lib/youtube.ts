@@ -45,6 +45,8 @@ export interface TrackPlayerOptions {
   shuffle: boolean
   /** Seconds; loop back here instead of at the end of the video. */
   endAt?: number
+  /** Asked before loading a video that stands in for a file: true leaves it for when it is played. */
+  lazy?: () => boolean
   /** 0..1 */
   gain: number
   /** 0..1 */
@@ -328,6 +330,11 @@ export class TrackPlayer {
   private source = ''
   /** The file was there but did not play; stay on YouTube until the folder changes. */
   private fileFailed = false
+  private readonly lazy?: () => boolean
+  /** Loads the video left unloaded because of `lazy`; null when there is none. */
+  private wakeUp: (() => void) | null = null
+  /** Played or needed once: from then on it loads like any other. */
+  private awake = false
   readonly id: string
   private host: HTMLElement
   /** Automatic reloads after a transient player error (code 5). */
@@ -359,6 +366,7 @@ export class TrackPlayer {
     this.loop = opts.loop
     this.shuffle = opts.shuffle
     this.endAt = opts.endAt
+    this.lazy = opts.lazy
     this.gain = opts.gain
     this.master = opts.master
     this.onStatus = opts.onStatus
@@ -377,13 +385,30 @@ export class TrackPlayer {
     this.source = ''
     const build = () => {
       if (this.destroyed || this.voices !== voices) return
-      this.source = this.wanted()
-      this.onSource?.(this.source)
-      voices.forEach((voice, i) => this.fillVoice(this.host, voice, i))
+      const source = this.wanted()
+      this.onSource?.(source)
+      const fill = () => {
+        this.source = source
+        voices.forEach((voice, i) => this.fillVoice(this.host, voice, i))
+      }
+      if (this.awake || this.pendingPlay !== null || !this.file || isFile(source) || !this.lazy?.()) return fill()
+      this.wakeUp = fill
+      this.onStatus?.('asleep')
     }
+    this.wakeUp = null
     // With two sources, first see whether the folder can be read.
     if (this.file) void folderKnown.then(build)
     else build()
+  }
+
+  /** Loads a video that was left for later. */
+  wake() {
+    this.awake = true
+    const fill = this.wakeUp
+    if (!fill || this.destroyed) return
+    this.wakeUp = null
+    this.onStatus?.('loading')
+    fill()
   }
 
   // ---------------------------------------------------------------------
@@ -405,7 +430,7 @@ export class TrackPlayer {
   /** Files were added to the folder or taken from it. */
   folderChanged() {
     this.fileFailed = false
-    if (this.failed) this.reload()
+    if (this.failed || this.wakeUp) this.reload()
     else this.refreshSource()
   }
 
@@ -415,7 +440,8 @@ export class TrackPlayer {
     if (kind !== this.kind || !(mine.includes(ytId) || (file && mine.includes(file)))) return false
     this.ytId = ytId
     this.file = file
-    this.refreshSource()
+    if (this.wakeUp) this.reload()
+    else this.refreshSource()
     return true
   }
 
@@ -718,6 +744,7 @@ export class TrackPlayer {
    */
   play(fadeMs: number) {
     if (this.destroyed) return
+    this.wake()
     const voice = this.voice
     this.lastFade = fadeMs
     // Never loaded, for lack of internet for example: asking to play tries again.
@@ -767,6 +794,7 @@ export class TrackPlayer {
   /** One-shot from the start, no fade in. Used by SFX. */
   playOnce() {
     if (this.destroyed) return
+    this.wake()
     const voice = this.voices[0]
     this.lastFade = 0
     if (this.failed && !this.ready) return this.reload(true)

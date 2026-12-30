@@ -23,6 +23,8 @@
       ? `Erro: ${runtime.errors[track.id]}`
       : status === 'loading'
         ? 'A carregar'
+        : status === 'asleep'
+          ? `Carrega quando tocar · ${source}`
         : status === 'idle'
           ? `Armada, pronta a tocar · ${source}`
           : status === 'stopping'

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Group, Kind, Scene } from '../lib/types'
   import { LOOSE_ID, LOOSE_NAME } from '../lib/types'
-  import { session, realScenes, runtime, viewScene, moveToScene, addSound, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
+  import { session, realScenes, runtime, viewScene, moveToScene, addSound, addFolder, missingFiles, pasteAsTrack, pasteAsSfx, clearClipboard, moveTrackTo, moveSfxTo, trackToSfx, sfxToTrack } from '../lib/state.svelte'
   import { gridIndex } from '../lib/dnd'
   import TrackCard from './TrackCard.svelte'
   import SfxCard from './SfxCard.svelte'
@@ -97,6 +97,8 @@
   const chosen = $derived(picked === LOOSE_ID || scenes.some((s) => s.id === picked) ? picked : '')
   const addId = $derived(chosen || LOOSE_ID)
   const pasteId = $derived(chosen || (scenes.find((s) => s.id === runtime.activeSceneId) ?? scenes[0])?.id || LOOSE_ID)
+
+  const missing = $derived(missingFiles().length)
 
   // Same form as a scene's Adicionar box: paste a link, then pick where it goes.
   let adding = $state(false)
@@ -214,6 +216,9 @@
     {/if}
     <div class="row">
       <button class:primary={adding} onclick={() => (adding = !adding)}>{adding ? 'Fechar' : '+ Adicionar'}</button>
+      {#if missing}
+        <button title="Adicionar, sem cena, os sons da pasta que ainda não estão aqui. Cada um vai para a secção da sua subpasta." onclick={addFolder}>+ Pasta ({missing})</button>
+      {/if}
       {#if runtime.clipboard}
         <span class="paste row">
           <span class="muted">Colar «{runtime.clipboard.title || runtime.clipboard.ytId}» em</span>

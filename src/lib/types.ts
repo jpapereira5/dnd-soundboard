@@ -76,8 +76,8 @@ export interface Session {
   savedAt: number
 }
 
-/** 'fading' is a fade in; 'stopping' a fade out. */
-export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'fading' | 'stopping' | 'error'
+/** 'asleep' loads when played (see TrackPlayer.wake); 'fading' is a fade in; 'stopping' a fade out. */
+export type PlayerStatus = 'asleep' | 'idle' | 'loading' | 'playing' | 'fading' | 'stopping' | 'error'
 
 export function uid(): string {
   return Math.random().toString(36).slice(2, 10) + Date.now().toString(36)

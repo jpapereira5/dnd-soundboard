@@ -2,7 +2,7 @@ import { untrack } from 'svelte'
 import type { Group, Kind, PlayerStatus, Scene, Session, Sfx, Track } from './types'
 import { FADE_MS, GROUPS, LOOSE_ID, LOOSE_NAME, uid } from './types'
 import { TrackPlayer, setPrimePriority } from './youtube'
-import { fileOf, hasFile, isFile, onFolderChange, sameFile, videoOf } from './folder.svelte'
+import { fileOf, fileTitle, folder, hasFile, isFile, locate, onFolderChange, sameFile, sectionOf, videoOf } from './folder.svelte'
 import { sessionFromLink, sessionFromUrl, writeLink, currentLink } from './sync'
 import { publishLink, fetchLatestLink, PUBLISH_ENABLED, READ_ENABLED } from './publish'
 
@@ -414,6 +414,9 @@ export function registerPlayer(id: string, host: HTMLElement, opts: RegisterOpti
     loop: opts.loop,
     shuffle: opts.shuffle,
     endAt: opts.endAt,
+    // The whole folder may sit here without a scene. Where the folder cannot
+    // be read, that must not open dozens of videos nobody asked for.
+    lazy: () => untrack(() => sceneOfId(id)?.id === LOOSE_ID),
     gain: sliderToGain(opts.volume),
     master: untrack(() => masterFor(id)),
     onStatus: (status, detail) => {
@@ -844,6 +847,34 @@ export function addSound(sceneId: string, section: Group | 'sfx', ytId: string, 
   else addTrack(sceneId, section, ytId, kind, title)
 }
 
+/** Files of the folder that are not on the board yet, in any scene or in none. */
+export function missingFiles(): string[] {
+  if (folder.status !== 'ready') return []
+  const sounds = session.scenes.flatMap((s) => [...s.tracks, ...s.sfx])
+  const have = new Set<string | undefined>()
+  for (const { ytId, file } of sounds) {
+    have.add(ytId)
+    for (const id of [ytId, file]) if (id && isFile(id)) have.add(locate(id))
+  }
+  return folder.files.filter((file) => {
+    const video = videoOf(file)
+    if (have.has(file) || (video && have.has(video))) return false
+    if (video) have.add(video)
+    return true
+  })
+}
+
+/** Adds every missing file without a scene, each in the section of its subfolder. */
+export function addFolder() {
+  const files = missingFiles()
+  for (const file of files) {
+    const section = sectionOf(file)
+    if (section === 'sfx') addSfx(LOOSE_ID, file, fileTitle(file))
+    else addTrack(LOOSE_ID, section, file, 'video', fileTitle(file))
+  }
+  notify(files.length === 1 ? '1 som adicionado' : `${files.length} sons adicionados`)
+}
+
 /**
  * Puts another sound in the place of one that cannot play. Its name, volume,
  * position and the rest stay. False when the scene already has that sound,
@@ -1015,6 +1046,7 @@ export function moveToScene(id: string, sceneId: string) {
     from.sfx = from.sfx.filter((s) => s.id !== id)
     to.sfx.push(sfx)
   }
+  players.get(id)?.wake()
 }
 
 /** How long a removal can be undone. Longer than a fade, so the sound leaves before its player does. */

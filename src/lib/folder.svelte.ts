@@ -1,4 +1,5 @@
 import { keepPageOffline } from './shell'
+import type { Group } from './types'
 
 // The sound folder: one folder of this computer, chosen once and read
 // directly, never uploaded. Kept in the Drive and synced by its desktop app,
@@ -59,7 +60,7 @@ function nameKey(name: string): string {
 }
 
 /** Where a file is now: at its path, or in another subfolder if it was moved and the name is still unique. */
-function locate(id: string): string | undefined {
+export function locate(id: string): string | undefined {
   if (handles.has(id)) return id
   const key = nameKey(id)
   const found = [...handles.keys()].filter((path) => nameKey(path) === key)
@@ -72,6 +73,16 @@ export function hasFile(id: string): boolean {
 
 export function sameFile(a: string, b: string): boolean {
   return a === b || (locate(a) !== undefined && locate(a) === locate(b))
+}
+
+/** Which part of the board a file belongs to, by its subfolder. Anything unknown is music. */
+export function sectionOf(file: string): Group | 'sfx' {
+  const [top, ...rest] = filePath(file).split('/')
+  const name = rest.length ? top.toLowerCase() : ''
+  if (/^(batalha|combate)/.test(name)) return 'battle'
+  // Creature sounds go over the music, looping, and must be easy to stop.
+  if (/^(ambiente|criatura)/.test(name)) return 'ambience'
+  return /^efeito/.test(name) ? 'sfx' : 'music'
 }
 
 /** The YouTube video a file came from, if faixas.md says so. */
