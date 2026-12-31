@@ -41,4 +41,4 @@ npm run dev
 
 `npm run check` corre o `svelte-check`; `npm run build` gera a pasta `dist`. O workflow `verificar.yml` corre os dois em cada push e pull request, e o `deploy.yml` publica no GitHub Pages a cada push para `main`.
 
-O código vive só neste repositório: já não há cópia na Google Drive.
+O código que vale é o deste repositório. Na Google Drive há só um backup em zip, feito a pedido: não se edita lá.
