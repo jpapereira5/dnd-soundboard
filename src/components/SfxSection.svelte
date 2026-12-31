@@ -54,7 +54,7 @@
     <h3>Efeitos</h3>
     <div class="content">
       {#if scene.sfx.length === 0}
-        <AddMediaForm actions={[{ label: '+', videoOnly: true, onadd: (ytId, kind, title) => addSound(scene.id, 'sfx', ytId, kind, title) }]} />
+        <AddMediaForm actions={[{ label: '+', section: 'sfx', videoOnly: true, onadd: (ytId, kind, title) => addSound(scene.id, 'sfx', ytId, kind, title) }]} />
       {:else}
         <!-- svelte-ignore a11y_no_static_element_interactions -->
         <div class="grid" ondragover={onDragOver} ondrop={onDrop} ondragleave={onDragLeave}>

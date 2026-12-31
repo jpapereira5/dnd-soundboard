@@ -25,6 +25,7 @@
   let adding = $state(false)
   const adder = (label: string, group: Group) => ({
     label,
+    section: group,
     onadd: (ytId: string, kind: 'video' | 'playlist', title: string) => {
       addSound(scene.id, group, ytId, kind, title)
       adding = false
@@ -36,6 +37,7 @@
     adder('+ Ambiente', 'ambience'),
     {
       label: '+ Efeito',
+      section: 'sfx' as const,
       videoOnly: true,
       onadd: (ytId: string, kind: 'video' | 'playlist', title: string) => {
         addSound(scene.id, 'sfx', ytId, kind, title)

@@ -163,6 +163,7 @@
   let adding = $state(false)
   const adder = (label: string, group: Group) => ({
     label,
+    section: group,
     onadd: (ytId: string, kind: Kind, title: string) => {
       addSound(addId, group, ytId, kind, title)
       // What was just added must be seen, whatever its tags.
@@ -176,6 +177,7 @@
     adder('+ Ambiente', 'ambience'),
     {
       label: '+ Efeito',
+      section: 'sfx' as const,
       videoOnly: true,
       onadd: (ytId: string, kind: Kind, title: string) => {
         addSound(addId, 'sfx', ytId, kind, title)
