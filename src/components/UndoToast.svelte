@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { runtime, realScenes, undoRemove, forgetRemoved, undoEven, TRACK_VOLUME } from '../lib/state.svelte'
+  import { runtime, realScenes, undoRemove, forgetRemoved } from '../lib/state.svelte'
 
   // One line per sound just removed, whatever scenes it was in, each with
   // its own Desfazer. They leave
@@ -22,13 +22,6 @@
       <button class="icon" title="Fechar" onclick={() => gone.forEach((g) => forgetRemoved((g.track ?? g.sfx)!.id))}>✕</button>
     </div>
   {/each}
-  {#if runtime.evened}
-    <div class="toast">
-      <span class="text">{runtime.evened.size === 1 ? '1 faixa ficou' : `${runtime.evened.size} faixas ficaram`} com o volume a {TRACK_VOLUME}</span>
-      <button class="primary" onclick={undoEven}>Desfazer</button>
-      <button class="icon" title="Fechar" onclick={() => (runtime.evened = null)}>✕</button>
-    </div>
-  {/if}
   {#if runtime.notice}
     <div class="toast notice">
       <span class="text">{runtime.notice}</span>
