@@ -908,6 +908,53 @@ export function missingFiles(): string[] {
   })
 }
 
+/** A sound the add boxes can offer by name. */
+export interface Found {
+  /** What to add: the file while the folder has it, else the YouTube id. */
+  ytId: string
+  kind: Kind
+  title: string
+  section: Group | 'sfx'
+}
+
+/** Text as it is searched: no accents, no capitals. */
+export const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/**
+ * Sounds with all the words written, in any order: those on the board, from
+ * YouTube or the folder, and the folder's files that are not on it yet. Each
+ * sound comes once. First the names that start with the text, then those
+ * with words that start with it, then the rest. A single letter is in almost
+ * every name, so it only counts at the start of a word.
+ */
+export function findSounds(text: string): Found[] {
+  const words = plain(text).split(/\s+/).filter(Boolean)
+  if (!words.length) return []
+  const board = listSounds((scene): (Track | Sfx)[] => [...scene.tracks, ...scene.sfx]).map(({ copies: [{ sound }] }): Found => {
+    const file = [sound.file, sound.ytId].find((id) => id && isFile(id) && hasFile(id))
+    return {
+      ytId: file ? locate(file)! : sound.ytId,
+      kind: 'kind' in sound ? sound.kind : 'video',
+      title: sound.title || runtime.titles[sound.id] || '',
+      section: 'group' in sound ? sound.group : 'sfx',
+    }
+  })
+  const files = missingFiles().map((file): Found => ({ ytId: file, kind: 'video', title: fileTitle(file), section: sectionOf(file) }))
+  const start = plain(text).trim()
+  const rank = ({ title }: Found) => {
+    const name = plain(title)
+    if (name.startsWith(start)) return 0
+    const starts = name.split(/[^\p{L}\p{N}]+/u)
+    if (words.every((w) => starts.some((s) => s.startsWith(w)))) return 1
+    return start.length > 1 && words.every((w) => name.includes(w)) ? 2 : 3
+  }
+  return [...new Map([...board, ...files].map((f) => [f.ytId, f])).values()]
+    .map((f) => ({ f, at: rank(f) }))
+    .filter(({ at }) => at < 3)
+    .sort((a, b) => a.at - b.at || a.f.title.localeCompare(b.f.title, 'pt'))
+    .map(({ f }) => f)
+}
+
 /** Adds missing files without a scene, each in the section of its subfolder. */
 export function addFolder(files = missingFiles()) {
   for (const file of files) {
