@@ -69,8 +69,12 @@ export const LOOSE_NAME = 'Sem cena'
 /** Fade in/out time used everywhere: scenes, tracks and the loop crossfade. */
 export const FADE_MS = 6000
 
+/** Slider a new track starts at. Ambience plays under the music, so it starts lower. */
+export const trackVolume = (group: Group) => (group === 'ambience' ? 30 : 70)
+
 export interface Session {
-  version: 2
+  /** Up to 2, ambience tracks started at 70 like the rest (see normalize). */
+  version: 3
   scenes: Scene[]
   /** 0..100 */
   master: number

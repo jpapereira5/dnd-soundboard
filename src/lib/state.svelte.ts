@@ -1,6 +1,6 @@
 import { untrack } from 'svelte'
 import type { Group, Kind, PlayerStatus, Scene, Session, Sfx, Track } from './types'
-import { FADE_MS, GROUPS, LOOSE_ID, LOOSE_NAME, uid } from './types'
+import { FADE_MS, GROUPS, LOOSE_ID, LOOSE_NAME, trackVolume, uid } from './types'
 import { TrackPlayer, setPrimePriority } from './youtube'
 import { fileOf, fileTitle, folder, hasFile, isFile, listedTags, locate, nameKey, onFolderChange, openFolder, sameFile, sectionOf, videoOf } from './folder.svelte'
 import { sessionFromLink, sessionFromUrl, writeLink, currentLink } from './sync'
@@ -10,7 +10,7 @@ const STORAGE_KEY = 'dnd-soundboard-v1'
 
 function defaultSession(): Session {
   return {
-    version: 2,
+    version: 3,
     scenes: [{ id: uid(), name: 'Taberna', tracks: [], sfx: [] }],
     master: 80,
     ambienceMaster: 100,
@@ -34,9 +34,14 @@ const GROUP_IDS = new Set<string>(GROUPS.map((g) => g.id))
  * Fills in missing fields so older or hand-edited files still load.
  * Version 1 files had one global SFX list and untyped tracks: those tracks
  * become music, and the effects move into the first scene.
+ * Up to version 2 ambience started at 70. One still there was never set, so it
+ * moves to the current start; from version 3 on, a 70 is the user's choice.
  */
 function normalize(data: unknown): Session {
   const d = (data ?? {}) as Partial<Session> & { sfx?: Partial<Sfx>[] }
+  const oldStart = (Number(d.version) || 1) < 3
+  const volumeOf = (volume: number | undefined, group: Group) =>
+    volume === undefined || (oldStart && group === 'ambience' && volume === 70) ? trackVolume(group) : clamp(volume)
   const rawScenes = Array.isArray(d.scenes) ? d.scenes : []
   const normSfx = (list: unknown): Sfx[] =>
     (Array.isArray(list) ? (list as Partial<Sfx>[]) : [])
@@ -54,15 +59,16 @@ function normalize(data: unknown): Session {
     name: s.name ?? 'Cena',
     tracks: (Array.isArray(s.tracks) ? s.tracks : [])
       .filter((t) => typeof t.ytId === 'string')
+      .map((t) => ({ ...t, group: t.group && GROUP_IDS.has(t.group) ? t.group : ('music' as Group) }))
       .map((t) => ({
         id: t.id ?? uid(),
         ytId: t.ytId!,
         ...fileField(t.file),
         kind: t.kind === 'playlist' ? 'playlist' : 'video',
         title: t.title ?? '',
-        volume: clamp(t.volume ?? 70),
+        volume: volumeOf(t.volume, t.group),
         shuffle: t.shuffle ?? false,
-        group: t.group && GROUP_IDS.has(t.group) ? t.group : 'music',
+        group: t.group,
         ...(Number(t.endAt) > 0 ? { endAt: Number(t.endAt) } : {}),
         ...(t.fade === false ? { fade: false } : {}),
         ...tagsField(t.tags),
@@ -76,7 +82,7 @@ function normalize(data: unknown): Session {
   }
   const loose = scenes.filter((s) => s.id === LOOSE_ID).map((s) => ({ ...s, name: LOOSE_NAME }))
   return {
-    version: 2,
+    version: 3,
     scenes: [...scenes.filter((s) => s.id !== LOOSE_ID), ...loose],
     master: clamp(d.master ?? 80),
     ambienceMaster: clamp(d.ambienceMaster ?? 100),
@@ -1038,7 +1044,7 @@ export function addTrack(
     ...sourcesOf(ytId, kind, file),
     kind,
     title,
-    volume: 70,
+    volume: trackVolume(group),
     shuffle: false,
     group,
     ...settings,
